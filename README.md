@@ -67,7 +67,7 @@ MLDS (ranking synthetic data generators) is coming soon, after its paper is publ
 
 ### Windows installer
 
-Download `NeuroTabs-Studio-Setup-<version>.exe` from the [Releases page](https://github.com/neurotabs/neurotabs-studio/releases) and run it. The installer is **not code-signed** yet, so Windows SmartScreen may show "Windows protected your PC": choose **More info → Run anyway**.
+Download `NeuroTabs-Studio-Setup-<version>.exe` from the [Releases page](https://github.com/neurotabs-lab/neurotabs-studio/releases) and run it. The installer is **not code-signed** yet, so Windows SmartScreen may show "Windows protected your PC": choose **More info → Run anyway**.
 
 You also need **Python 3.9 or newer** ([python.org](https://www.python.org/downloads/)). On first launch the app checks Python and offers to install the analysis packages (pandas, NumPy, Matplotlib, SciPy, scikit-learn; optional openpyxl and PyArrow).
 
@@ -112,7 +112,7 @@ Gemini is a cloud model: it receives column names, table names, summary statisti
 Requirements: Node.js 20+, Python 3.9+.
 
 ```powershell
-git clone https://github.com/neurotabs/neurotabs-studio.git
+git clone https://github.com/neurotabs-lab/neurotabs-studio.git
 cd neurotabs-studio
 npm install
 npm run dev       # development, with hot reload
