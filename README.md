@@ -28,6 +28,7 @@ Ask a question about your data in plain language. An AI model plans the analysis
 ## Features
 
 - **Chat-first analysis.** Answers stream in; each analysis step appears as a card with its tables and charts, and the full code is one click away. A notebook drawer lets you edit and re-run any cell, and export to `.ipynb` (code only).
+- **Data Science mode.** Turn it on in the chat box (or start a *Data science analysis* from the sidebar) for prediction and other machine learning, done carefully. See [Data Science mode](#data-science-mode).
 - **Built-in clinical helpers.** `nt.table1`, `nt.missing_report`, `nt.plausibility` and `nt.predict` give Table 1, missing-data patterns, clinical range checks, and models with AUROC, 95% CIs and calibration. Counts under 5 are shown as "<5".
 - **Any AI model.** Connect a local model (Ollama, LM Studio, llama.cpp), a cloud model (Gemini, DeepSeek, OpenAI, Groq, OpenRouter, any OpenAI-compatible endpoint) or the Claude Code CLI. Switch models from the chat box, which always shows the model in use and whether it runs on this computer or in the cloud.
 - **Open a table or a whole folder.** A folder opens every table inside it (CSV, TSV, Excel with every sheet, Parquet), subfolders included. The AI works with the selected table or folder only, and can find how the tables link.
@@ -36,6 +37,20 @@ Ask a question about your data in plain language. An AI model plans the analysis
 - **History.** Analyses are saved locally, with search, rename and pin.
 - **Startup check.** On launch the app checks Python, the analysis packages, the AI model and the computer, and installs missing packages only after you click *Proceed to install*.
 - **Light and dark appearance.**
+
+## Data Science mode
+
+For a deeper dive than a quick question. The AI follows a fixed recipe, one stage at a time, and shows the code for each:
+
+1. **Define** the outcome and the columns that must not be used (identifiers, anything recorded after the outcome).
+2. **Check** the data: sample size, class balance, identifier columns, missing data and a scan for columns that give the outcome away (`nt.ds_check`).
+3. **Compare** a baseline with logistic or ridge regression, random forest and gradient boosting (`nt.ds_compare`). The data is split first, preprocessing is fitted on the training rows only, rows of the same person stay together when you name a person column, the best model is chosen by cross-validation, and the test set is scored once with a 95% confidence interval. Classification and regression are supported.
+4. **Explain** which columns the model relies on and where it works less well (`nt.ds_explain`, `nt.ds_subgroups`). Groups of similar rows come from `nt.ds_cluster`.
+5. **Report** the data, split, model, result, limits and package versions (`nt.ds_report`).
+
+If the best model is not clearly better than the baseline, or the sample or number of events is small, the AI says so and does not recommend the model. Importance shows what a model uses, not what causes the outcome. Per-row predictions are never shown to the AI, and counts under 5 are shown as "<5". Results are for research, not clinical decisions.
+
+Example prompts: *"Is this table ready for a model to predict readmit_30d?"*, *"Predict readmit_30d and tell me honestly if the best model can be trusted."*, *"Find groups of similar patients. Are they real or just noise?"*. The mode asks a lot of the AI, so it works best with a capable model.
 
 ## Privacy
 
@@ -142,6 +157,7 @@ npm run dist
 | `src/main/audit.ts`, `sessions.ts`, `store.ts` | Audit log, saved analyses, settings and encrypted keys |
 | `python/kernel.py` | Persistent Python kernel: runs code, captures tables and charts, profiles data |
 | `python/nt_health.py` | Clinical helpers (`nt.table1`, `nt.missing_report`, `nt.plausibility`, `nt.predict`) |
+| `python/nt_ds.py` | Data Science mode helpers (`nt.ds_check`, `nt.ds_compare`, `nt.ds_explain`, `nt.ds_subgroups`, `nt.ds_cluster`, `nt.ds_report`) |
 | `python/nt_connectors.py` | Connector functions (`nt.tabpfn`, `nt.medgemma_extract`, `nt.scgpt_embed`, `nt.synapse_generate`) |
 | `src/renderer/` | React UI |
 
