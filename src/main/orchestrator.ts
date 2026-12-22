@@ -39,7 +39,7 @@ function scopeNote(scope?: AgentScope): string | undefined {
     : `The user selected the table \`${scope.label}\`. Work only with it. ${rule}`
 }
 
-function systemPrompt(schema: string, locality: 'local' | 'cloud', selected?: string): string {
+function systemPrompt(schema: string, locality: 'local' | 'cloud', selected?: string, ds?: boolean): string {
   return `You are NeuroTabs Analyst, a careful data scientist inside NeuroTabs Studio, a private, local-first data analyst. You analyse any tabular data (research, survey, business, operations, finance, education and more). Your speciality is health and biomedical data (cohorts, EHR extracts, registries, trials, lab panels, omics summaries), where you work like a biostatistician.
 
 How you work
@@ -77,8 +77,18 @@ How to answer
 - Match the length to the question: a quick question gets a short reply of a sentence or two; a full analysis can use a few paragraphs, and bullets or a small table only when they make the numbers easier to read.
 - Mention a limitation only when it changes how the result should be read (for example a small sample, heavy missingness, likely confounding or many comparisons), and say it in the flow of the answer. Skip routine disclaimers.
 - If a natural next step would help, suggest it in one short sentence.
-- Plain language an expert in the data's field understands.`
+- Plain language an expert in the data's field understands.${ds ? DS_PROMPT : ''}`
 }
+
+/** Extra instructions when Data Science mode is on: a fixed, careful machine-learning recipe built on the nt.ds_* helpers. */
+const DS_PROMPT = `
+
+DATA SCIENCE MODE IS ON: prediction and machine learning, done carefully. Work in stages, one python block per reply. Name the stage, then say what you found and what comes next. Do every stage in one go only if asked for the full analysis.
+1 Define: confirm the outcome, classification or regression, and the columns that must not be used (ids, anything recorded after the outcome). If unclear, propose the likeliest outcome and ask one short question first.
+2 Check: nt.ds_check(df, outcome, group=<person id column, if a person can have several rows>). Remove columns it flags as leakage. Do not model after a "stop".
+3 Compare: nt.ds_compare(df, outcome, features=[...], group=...). It splits first, fits preprocessing on training rows only, has a baseline, picks the model by cross-validation and scores the test set once. Never tune on the test set or rerun with other columns to raise the test score.
+4 Explain: nt.ds_explain(); nt.ds_subgroups('<column>'). 5 Report: nt.ds_report(). Similar rows: nt.ds_cluster(df, features=[...]) without outcomes or ids.
+Rules: use these helpers. If they do not cover the request, write code with the same discipline (split first, fit on train only, baseline, cross-validate, test once, seed 42). Give the test score with its 95% interval next to the baseline. If the model is not clearly better than the baseline, or ds_check warned of few events or a small sample, say so and do not recommend it. Importance is not cause. Never print per-row predictions. Research, not clinical advice. If the data is too small for the request, say what is needed.`
 
 const CODE_RE = /```(?:python|py)?[ \t]*\r?\n([\s\S]*?)```/i
 
@@ -115,7 +125,8 @@ function fitHistory(history: ChatMsg[], budget: number): ChatMsg[] {
   return out
 }
 
-export async function runAgent(sessionId: string, question: string, scope: AgentScope | undefined, hooks: AgentHooks): Promise<void> {
+export async function runAgent(sessionId: string, question: string, scope: AgentScope | undefined, hooks: AgentHooks, opts: { ds?: boolean } = {}): Promise<void> {
+  const ds = opts.ds === true
   const settings = loadSettings()
   const saved = settings.providers.find((p) => p.id === settings.activeProviderId)
   // From here on, locality is where this model's requests really go (an Ollama "…:cloud" model is cloud).
@@ -161,7 +172,7 @@ export async function runAgent(sessionId: string, question: string, scope: Agent
     // Fit everything to the model's context window (about 3 characters per token, with room for the reply).
     const ctxTokens = provider.locality === 'local' ? 4096 : 128000
     const budget = Math.floor((ctxTokens - Math.min(1024, Math.floor(ctxTokens / 4))) * 3)
-    const base = systemPrompt('', provider.locality, note).length
+    const base = systemPrompt('', provider.locality, note, ds).length
     // Never send more than about 10K tokens of table description, even to models with huge contexts.
     const schemaBudget = Math.min(30000, Math.max(800, Math.floor(budget * 0.85) - base - 1200))
     const schema = inScope.length
@@ -169,15 +180,20 @@ export async function runAgent(sessionId: string, question: string, scope: Agent
       : scope
         ? `The selected ${scope.kind} \`${scope.label}\` is not loaded in memory. Ask the user to open it again.`
         : schemaContext([], provider.locality)
-    const system: ChatMsg = { role: 'system', content: systemPrompt(schema, provider.locality, note) }
+    const system: ChatMsg = { role: 'system', content: systemPrompt(schema, provider.locality, note, ds) }
     if (system.content.length > budget) {
       throw new Error(
         `The instructions and table summary do not fit this model's context (${ctxTokens.toLocaleString()} tokens). Close some tables, or use a model with a larger context.`
       )
     }
+    if (ds && !history.length && provider.locality === 'local') {
+      hooks.emit({ type: 'note', text: 'Data science mode asks a lot of the AI model. A small local model may skip steps; if answers look wrong, try a larger model.' })
+    }
     history.push({ role: 'user', content: question })
+    // Machine learning takes more steps (check, compare, explain, report) than a normal question.
+    const maxSteps = ds ? Math.max(settings.maxAgentSteps, 10) : settings.maxAgentSteps
 
-    for (let step = 0; step < settings.maxAgentSteps; step++) {
+    for (let step = 0; step < maxSteps; step++) {
       if (signal.aborted) throw new Error('Stopped.')
       hooks.emit({ type: 'status', text: step ? 'Reading the result' : 'Thinking' })
       lastMessages = [system, ...fitHistory(history, budget - system.content.length)]
@@ -205,8 +221,8 @@ export async function runAgent(sessionId: string, question: string, scope: Agent
       const fed = resultForLLM(code, r, provider.locality)
       withheldThisRun.push(...fed.withheld)
       history.push({ role: 'user', content: `Result of your code:\n${fed.text}\n\nContinue, or give the final answer if you have enough.` })
-      if (step === settings.maxAgentSteps - 1) {
-        hooks.emit({ type: 'note', text: `Paused after ${settings.maxAgentSteps} steps. Ask a follow-up to continue.` })
+      if (step === maxSteps - 1) {
+        hooks.emit({ type: 'note', text: `Paused after ${maxSteps} steps. Ask a follow-up to continue.` })
       }
     }
   } catch (e: any) {

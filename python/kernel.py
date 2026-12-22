@@ -58,11 +58,16 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import nt_health as nt  # noqa: E402
 
 import nt_connectors as ntc  # noqa: E402
+import nt_ds as ntds  # noqa: E402
 import nt_folder as nf  # noqa: E402
 
 NS: dict = {"pd": pd, "np": np, "plt": plt, "nt": nt, "__name__": "__notebook__"}
 ntc.NS = NS
 # Connectors are reached through nt as well: nt.tabpfn, nt.medgemma_extract, nt.scgpt_embed.
+# Data Science mode helpers.
+for _n in ("ds_check", "ds_compare", "ds_explain", "ds_subgroups", "ds_cluster", "ds_report"):
+    setattr(nt, _n, getattr(ntds, _n))
+
 nt.tabpfn = ntc.tabpfn
 nt.medgemma_extract = ntc.medgemma_extract
 nt.scgpt_embed = ntc.scgpt_embed
@@ -98,13 +103,26 @@ def _capture_figures(outputs):
     plt.close("all")
 
 
+_NUMBERISH = re.compile(r"^\s*(?:[-+]?[\d.,]+(?:e[-+]?\d+)?%?(?:\s*[\u2013\u00b1]\s*[-+]?[\d.,]+)?|&lt;5|nan|none|inf|-inf|)\s*$", re.I)
+
+
+def _tidy_html(html: str) -> str:
+    """Text cells read left to right, and long text wraps; numbers stay right-aligned."""
+    def mark(m):
+        body = m.group(1)
+        if _NUMBERISH.match(body):
+            return m.group(0)
+        return f'<td class="t long">{body}</td>' if len(body) > 40 else f'<td class="t">{body}</td>'
+    return re.sub(r"<td>([^<]*)</td>", mark, html)
+
+
 def _display_value(value, outputs):
     if value is None:
         return
     if isinstance(value, pd.DataFrame):
         outputs.append({
             "type": "html",
-            "data": value.to_html(max_rows=MAX_HTML_ROWS, classes="df", border=0),
+            "data": _tidy_html(value.to_html(max_rows=MAX_HTML_ROWS, classes="df", border=0)),
             "summary": f"DataFrame with {value.shape[0]} rows x {value.shape[1]} columns: {list(map(str, value.columns))[:40]}",
             "text": value.to_string(max_rows=30, max_cols=20)[:6000],
             "safe": id(value) in nt.SAFE_IDS,

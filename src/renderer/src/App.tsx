@@ -6,7 +6,7 @@ import { HistoryList } from './components/HistoryList'
 import { Preloader } from './components/Preloader'
 import { PrivacyStatement } from './components/PrivacyStatement'
 import logo from './assets/logo.png'
-import { IChat, IChevron, IFolder, IGear, IPlus, ISpark, ITable, IUser } from './components/Icons'
+import { IChat, IChevron, IFolder, IGear, INodes, IPlus, ISpark, ITable, IUser } from './components/Icons'
 import { applyAppearance } from './appearance'
 import { OpenDataMenu } from './components/OpenDataMenu'
 import { CloseButton } from './components/CloseButton'
@@ -225,7 +225,7 @@ export default function App(): JSX.Element {
     }))
     setRunning((r) => ({ ...r, [id]: 'Starting' }))
     try {
-      await api.runAgent(id, q, scope ? toAgentScope(scope) : undefined)
+      await api.runAgent(id, q, scope ? toAgentScope(scope) : undefined, sessions[id]?.mode === 'ds')
     } catch (e) {
       updateSession(id, (s) => ({ ...s, items: [...s.items, { id: uid(), kind: 'error', text: errText(e) }] }))
       setRunning((r) => {
@@ -318,11 +318,16 @@ export default function App(): JSX.Element {
     }
   }
 
-  const newChat = (): void => {
+  const setDsMode = (on: boolean, id = currentId): void => updateSession(id, (s) => ({ ...s, mode: on ? 'ds' : undefined }))
+
+  const newChat = (mode?: 'ds'): void => {
     setView('analyst')
     // Reuse the current session if it is still empty.
-    if (current && !hasContent(current)) return
-    const s = blankSession()
+    if (current && !hasContent(current)) {
+      if ((current.mode ?? undefined) !== mode) setDsMode(mode === 'ds')
+      return
+    }
+    const s = { ...blankSession(), mode }
     setSessions((all) => ({ ...all, [s.id]: s }))
     setCurrentId(s.id)
   }
@@ -429,8 +434,11 @@ export default function App(): JSX.Element {
             <div className="brand-sub">private data analyst</div>
           </div>
         </div>
-        <button className="new-btn" onClick={newChat}>
+        <button className="new-btn" onClick={() => newChat()}>
           <IPlus size={15} /> New analysis
+        </button>
+        <button className="new-btn ds" onClick={() => newChat('ds')} title="Prediction and other machine learning, done carefully">
+          <INodes size={14} /> Data science analysis
         </button>
         <nav>
           {NAV.map(({ id, label, Icon, soon }) => (
@@ -601,6 +609,8 @@ export default function App(): JSX.Element {
               setSettings={setSettings}
               goStatement={() => setView('statement')}
               goConnectors={() => setView('connectors')}
+              dsMode={current.mode === 'ds'}
+              onToggleDs={() => setDsMode(current.mode !== 'ds')}
             />
           )}
           {view === 'data' && <DataView datasets={datasets} folders={folders} onOpen={openData} onOpenFolder={openFolder} onClose={closeData} loading={loadingData} />}

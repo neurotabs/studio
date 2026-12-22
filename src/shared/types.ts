@@ -224,6 +224,8 @@ export interface SessionMeta {
   /** Number of questions asked. */
   turns: number
   pinned?: boolean
+  /** 'ds' = Data Science mode is on for this analysis. */
+  mode?: 'ds'
 }
 
 /** One saved analysis: the conversation, its notebook cells and the tables it used. Stored locally only. */

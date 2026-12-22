@@ -297,4 +297,5 @@ def predict(df: pd.DataFrame, outcome: str, features: list[str] | None = None, s
 
 def help() -> str:  # noqa: A001
     return ("nt.table1(df, group=None, vars=None) · nt.missing_report(df) · nt.plausibility(df) · "
-            "nt.predict(df, outcome, features=None) · nt.outcome_candidates(df) · nt.group_candidates(df)")
+            "nt.predict(df, outcome, features=None) · nt.outcome_candidates(df) · nt.group_candidates(df) · "
+            "Data Science mode: nt.ds_check · nt.ds_compare · nt.ds_explain · nt.ds_subgroups · nt.ds_cluster · nt.ds_report")

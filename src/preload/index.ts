@@ -39,7 +39,7 @@ const api = {
   openData: () => invoke('data:open'),
   loadSample: () => invoke('data:sample'),
 
-  runAgent: (sessionId: string, q: string, scope?: unknown) => invoke('agent:run', sessionId, q, scope),
+  runAgent: (sessionId: string, q: string, scope?: unknown, ds?: boolean) => invoke('agent:run', sessionId, q, scope, ds),
   cancelAgent: (sessionId: string) => invoke('agent:cancel', sessionId),
   onAgentEvent: (cb: (e: SessionEvent) => void) => on('agent:event', cb),
   loadTable: (path: string, name?: string, sheet?: string) => invoke('data:load', path, name, sheet),

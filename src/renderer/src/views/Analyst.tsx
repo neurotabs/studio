@@ -7,7 +7,7 @@ import { ConnectorMenu } from '../components/ConnectorMenu'
 import { ModelPicker } from '../components/ModelPicker'
 import { DataPicker } from '../components/DataPicker'
 import {
-  IArrowUp, IBook, IClose, IDownload, IFile, IFolder, IGroups, IPlus, IPulse, IRefresh, IShield, ISpark, IStop, ITable, ITarget
+  IArrowUp, IBook, IClose, IDownload, IFile, IFolder, IGroups, INodes, IPlus, IPulse, IRefresh, IShield, ISpark, IStop, ITable, ITarget
 } from '../components/Icons'
 import { Markdown } from '../components/Markdown'
 import { ReceiptChip } from '../components/ReceiptChip'
@@ -37,6 +37,9 @@ interface Props {
   setSettings: (s: Settings) => void
   goStatement: () => void
   goConnectors: () => void
+  /** Data Science mode is on for this analysis. */
+  dsMode: boolean
+  onToggleDs: () => void
 }
 
 interface Workflow {
@@ -99,6 +102,50 @@ function workflows(scope: Scope | null): Workflow[] {
   ]
 }
 
+
+/** Starting points for Data Science mode: the same careful recipe, one stage at a time or all of it. */
+function dsWorkflows(scope: Scope | null): Workflow[] {
+  if (scope?.kind === 'folder') {
+    const f = scope.label
+    return [
+      {
+        key: 'ds-find', title: 'What can I predict here?', sub: 'Outcomes worth modelling, and which table', Icon: ITarget,
+        prompt: `Look at the tables in the folder ${f} and suggest outcome columns that could be predicted, in which table, with what inputs. Say whether each table has enough rows and events for a reliable model.`
+      },
+      {
+        key: 'ds-link', title: 'Link the tables first', sub: 'One table to model from', Icon: IGroups,
+        prompt: `Use nt.links() to find how the tables in ${f} connect, check that the joins work, and build one combined table that is suitable for machine learning. Say which table one row of it stands for.`
+      }
+    ]
+  }
+  const d: DatasetProfile | undefined = scope?.tables[0]
+  const ds = d?.name ?? 'the table'
+  const outcome = d?.outcomes[0]
+  const o = outcome ?? 'the main outcome'
+  return [
+    {
+      key: 'ds-ready', title: 'Is it ready for a model?', sub: 'Sample size, balance, leakage, identifiers', Icon: IPulse,
+      prompt: `Check whether ${ds} is ready for machine learning to predict ${o}: sample size, class balance, identifier columns, missing data and any column that could leak the outcome. Do not fit a model yet.`
+    },
+    {
+      key: 'ds-predict', title: 'Predict an outcome', sub: `Fair comparison for ${o}`, Icon: ITarget,
+      prompt: `Predict ${o} in ${ds}. Follow the data science steps: check the data, compare models fairly against a baseline, and tell me honestly whether the best model can be trusted.`
+    },
+    {
+      key: 'ds-drivers', title: 'What drives it, and for whom?', sub: 'Important columns and weak subgroups', Icon: IGroups,
+      prompt: `For the best model of ${o} in ${ds}, which columns does it rely on, and does it work equally well in different subgroups? Say where it should not be trusted.`
+    },
+    {
+      key: 'ds-cluster', title: 'Find groups of similar rows', sub: 'Clusters, and whether they are real', Icon: ISpark,
+      prompt: `Find groups of similar rows in ${ds}${outcome ? `, leaving out ${outcome} and identifiers` : ''}, describe each group, and tell me whether the groups are clearly separated or just noise.`
+    },
+    {
+      key: 'ds-full', title: 'Full analysis and report', sub: 'Every step, then a summary to keep', Icon: IBook,
+      prompt: `Do the full data science analysis of ${o} in ${ds}, one step after another: check, compare models, explain, subgroups, and finish with the report.`
+    }
+  ]
+}
+
 /** While streaming, show only the prose before the code fence; code appears as a step card. */
 function visibleText(t: string, streaming?: boolean): { text: string; writingCode: boolean } {
   if (!streaming) return { text: t, writingCode: false }
@@ -118,7 +165,7 @@ export function Analyst(p: Props): JSX.Element {
   const ds = scope?.kind === 'table' ? scope.tables[0] : undefined // the table, when one table is selected
   const groups = useMemo(() => folderGroups(p.datasets, p.folders), [p.datasets, p.folders])
   const singles = useMemo(() => singleTables(p.datasets), [p.datasets])
-  const flows = useMemo(() => workflows(scope), [scope])
+  const flows = useMemo(() => (p.dsMode ? dsWorkflows(scope) : workflows(scope)), [scope, p.dsMode])
   const cellIndex = useMemo(() => new Map(p.cells.map((c, i) => [c.id, i])), [p.cells])
 
   // Open at the latest message, and keep following the end while the user is there. Charts and tables
@@ -198,6 +245,11 @@ export function Analyst(p: Props): JSX.Element {
               {p.title}
             </button>
           )}
+          {p.dsMode && (
+            <span className="ds-badge" title="Data science mode is on for this analysis">
+              <INodes size={12} /> Data science
+            </span>
+          )}
           <div className="grow" />
           <button className={`top-btn ${nbOpen ? 'on' : ''}`} onClick={() => setNbOpen((v) => !v)}>
             <IBook size={15} /> Notebook{p.cells.length ? <span className="count">{p.cells.length}</span> : null}
@@ -211,10 +263,11 @@ export function Analyst(p: Props): JSX.Element {
                 <div className="hero-badge">
                   <IShield size={13} /> Your data stays on this computer
                 </div>
-                <h1 className="hero-title">What do you want to learn from your data?</h1>
+                <h1 className="hero-title">{p.dsMode ? 'Go deeper: predict and model' : 'What do you want to learn from your data?'}</h1>
                 <p className="hero-sub">
-                  Ask in plain language. The AI plans the analysis, your computer runs it, and every result comes with the code
-                  that made it.
+                  {p.dsMode
+                    ? 'Data science mode follows a careful recipe: check the data, compare models against a baseline, explain what they use, and report how far to trust them. Everything runs on this computer, with the code shown.'
+                    : 'Ask in plain language. The AI plans the analysis, your computer runs it, and every result comes with the code that made it.'}
                 </p>
                 <div className="hero-special">
                   Works with any table · Specialised in <b>health & biomedical data</b> with Lumi
@@ -358,7 +411,7 @@ export function Analyst(p: Props): JSX.Element {
             <textarea
               ref={input}
               rows={1}
-              placeholder={!provider ? 'Choose an AI model to start…' : scope ? (scope.kind === 'folder' ? `Ask about the ${scope.label} folder…` : `Ask about ${scope.label}…`) : 'Open a table or a folder, then ask about it…'}
+              placeholder={!provider ? 'Choose an AI model to start…' : scope && p.dsMode ? `Ask for a prediction or a deep dive on ${scope.label}…` : scope ? (scope.kind === 'folder' ? `Ask about the ${scope.label} folder…` : `Ask about ${scope.label}…`) : 'Open a table or a folder, then ask about it…'}
               value={q}
               onChange={(e) => setQ(e.target.value)}
               onKeyDown={(e) => {
@@ -373,6 +426,16 @@ export function Analyst(p: Props): JSX.Element {
               {p.datasets.length > 0 && (
                 <DataPicker scope={scope} groups={groups} singles={singles} setActive={p.setActiveDs} onOpenTable={() => p.onOpenData()} onOpenFolder={p.onOpenFolder} />
               )}
+              <button
+                type="button"
+                className={`mpick-btn ds-toggle ${p.dsMode ? 'on' : ''}`}
+                aria-pressed={p.dsMode}
+                onClick={p.onToggleDs}
+                title={p.dsMode ? 'Data science mode is on: the AI follows a careful machine-learning recipe. Click to turn it off.' : 'Turn on data science mode for prediction and other machine learning'}
+              >
+                <INodes size={12} />
+                <span className="mpick-label">Data science</span>
+              </button>
               <ModelPicker settings={p.settings} setSettings={p.setSettings} goProviders={p.goProviders} goModels={p.goModels} />
               <div className="grow" />
               {busy ? (

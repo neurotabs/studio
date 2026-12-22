@@ -199,11 +199,11 @@ ipcMain.handle('data:sample', async () => {
 })
 
 // ---------------- agent
-ipcMain.handle('agent:run', async (e, sessionId: string, question: string, scope?: AgentScope) => {
+ipcMain.handle('agent:run', async (e, sessionId: string, question: string, scope?: AgentScope, ds?: boolean) => {
   const emit = (event: AgentEvent): void => {
     if (!e.sender.isDestroyed()) e.sender.send('agent:event', { sessionId, event })
   }
-  await runAgent(sessionId, question, scope, { emit })
+  await runAgent(sessionId, question, scope, { emit }, { ds: ds === true })
 })
 ipcMain.handle('agent:cancel', (_e, sessionId: string) => cancelRun(sessionId))
 

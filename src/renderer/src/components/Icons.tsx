@@ -26,6 +26,7 @@ export const ICloud = (p: P): JSX.Element => <S {...p}><path d="M7 18a5 5 0 1 1 
 export const IPulse = (p: P): JSX.Element => <S {...p}><path d="M3 12h4l3-7 4 14 3-7h4" /></S>
 export const IGroups = (p: P): JSX.Element => <S {...p}><circle cx="8" cy="8" r="3" /><circle cx="17" cy="10" r="2.5" /><path d="M2 20a6 6 0 0 1 12 0M14 20a4 4 0 0 1 8 0" /></S>
 export const ITarget = (p: P): JSX.Element => <S {...p}><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="5" /><circle cx="12" cy="12" r="1" fill="currentColor" /></S>
+export const INodes = (p: P): JSX.Element => <S {...p}><circle cx="6" cy="6" r="2.4" /><circle cx="18" cy="8" r="2.4" /><circle cx="9" cy="18" r="2.4" /><path d="M8.3 6.4l7.4 1.2M7 8.2l1.5 7.4M16.6 10l-5.8 6.4" /></S>
 export const ICheck = (p: P): JSX.Element => <S {...p}><path d="M5 12l5 5L20 7" /></S>
 export const IDownload = (p: P): JSX.Element => <S {...p}><path d="M12 4v12M6 11l6 6 6-6M4 20h16" /></S>
 export const IRefresh = (p: P): JSX.Element => <S {...p}><path d="M20 11a8 8 0 1 0-2.3 6.3M20 4v7h-7" /></S>

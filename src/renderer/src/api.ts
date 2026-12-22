@@ -31,7 +31,7 @@ export interface Api {
   datasets(): Promise<DatasetProfile[]>
   openData(): Promise<DatasetProfile[]>
   loadSample(): Promise<DatasetProfile>
-  runAgent(sessionId: string, q: string, scope?: AgentScope): Promise<void>
+  runAgent(sessionId: string, q: string, scope?: AgentScope, ds?: boolean): Promise<void>
   cancelAgent(sessionId: string): Promise<void>
   onAgentEvent(cb: (e: SessionEvent) => void): () => void
   loadTable(path: string, name?: string, sheet?: string): Promise<DatasetProfile>

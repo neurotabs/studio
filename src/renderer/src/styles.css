@@ -1111,3 +1111,17 @@ html.theme-switching * { transition: background-color 0.2s ease, border-color 0.
 .tok-fn { color: var(--tok-fn); }
 .tok-deco { color: var(--tok-deco); }
 .appearance-link { margin-top: 14px; }
+
+/* data science mode */
+.new-btn.ds { margin-top: -4px; background: transparent; color: var(--text-2); font-size: 13px; }
+.new-btn.ds svg { color: var(--accent-2); }
+.new-btn.ds:hover { background: var(--surface-2); color: var(--text); }
+.ds-badge {
+  display: inline-flex; align-items: center; gap: 5px; margin-left: 10px; padding: 3px 9px; border-radius: 20px; font-size: 11.5px;
+  font-weight: 600; background: var(--accent-soft); color: var(--accent-2); white-space: nowrap;
+}
+.hist-ds { flex: none; margin-left: 6px; padding: 1px 5px; border-radius: 5px; font-size: 9.5px; font-weight: 700; letter-spacing: 0.05em; background: var(--accent-soft); color: var(--accent-2); }
+.ds-toggle svg { color: currentColor; }
+.ds-toggle.on { background: var(--accent-soft); border-color: rgba(var(--accent-rgb), 0.55); color: var(--accent-2); }
+.out-html table.df td.t { text-align: left; }
+.out-html table.df td.long { white-space: normal; min-width: 280px; max-width: 560px; line-height: 1.45; }

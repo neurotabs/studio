@@ -27,7 +27,7 @@ export function listSessions(): SessionMeta[] {
     if (!f.endsWith('.json') || f.endsWith('.llm.json')) continue
     try {
       const s: Session = JSON.parse(readFileSync(join(dir(), f), 'utf-8'))
-      out.push({ id: s.id, title: s.title, createdAt: s.createdAt, updatedAt: s.updatedAt, turns: s.turns, pinned: s.pinned })
+      out.push({ id: s.id, title: s.title, createdAt: s.createdAt, updatedAt: s.updatedAt, turns: s.turns, pinned: s.pinned, mode: s.mode })
     } catch {
       /* skip a damaged file */
     }

@@ -114,6 +114,7 @@ export function HistoryList({ sessions, currentId, running, onOpen, onDelete, on
                   >
                     {running.has(s.id) && <span className="spinner sm" />}
                     <span className="hist-title">{s.title}</span>
+                    {s.mode === 'ds' && <span className="hist-ds" title="Data science mode">DS</span>}
                   </button>
                 )}
                 {editing !== s.id &&
