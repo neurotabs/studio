@@ -59,6 +59,7 @@ import nt_health as nt  # noqa: E402
 
 import nt_connectors as ntc  # noqa: E402
 import nt_ds as ntds  # noqa: E402
+import nt_dash as ntdash  # noqa: E402
 import nt_folder as nf  # noqa: E402
 
 NS: dict = {"pd": pd, "np": np, "plt": plt, "nt": nt, "__name__": "__notebook__"}
@@ -469,6 +470,15 @@ def handle(req: dict):
         return {"ok": True}
     if cmd == "connector_status":
         return {"ok": True, "status": ntc.status()}
+    if cmd == "dash_panel":
+        spec = req.get("spec") or {}
+        df = NS.get(spec.get("table"))
+        if not isinstance(df, pd.DataFrame):
+            return {"ok": False, "error": f"The table '{spec.get('table')}' is not open. Open it in Data to refresh this panel."}
+        try:
+            return {"ok": True, **ntdash.panel(df, req.get("ptype"), spec)}
+        except (ValueError, KeyError) as e:
+            return {"ok": False, "error": str(e).strip("'\"")}
     if cmd == "datasets":
         _refresh_dataset_names()
         return {"ok": True, "datasets": [profile(k) for k in DATASETS]}

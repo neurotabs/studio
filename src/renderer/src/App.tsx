@@ -6,13 +6,14 @@ import { HistoryList } from './components/HistoryList'
 import { Preloader } from './components/Preloader'
 import { PrivacyStatement } from './components/PrivacyStatement'
 import logo from './assets/logo.png'
-import { IChat, IChevron, IFolder, IGear, INodes, IPlus, ISpark, ITable, IUser } from './components/Icons'
+import { IChat, IChevron, IFolder, IGear, IGrid, INodes, IPlus, ISpark, ITable, IUser } from './components/Icons'
 import { applyAppearance } from './appearance'
 import { OpenDataMenu } from './components/OpenDataMenu'
 import { CloseButton } from './components/CloseButton'
 import { baseName, defaultScopeKey, folderGroups, folderKey, resolveScope, scopeExists, singleTables, toAgentScope } from './scope'
 import { ConnectorsView } from './views/Connectors'
 import { Analyst } from './views/Analyst'
+import { DashboardsView } from './views/Dashboards'
 import { DataView } from './views/Data'
 import { LumiLab } from './views/LumiLab'
 import { Privacy } from './views/Privacy'
@@ -21,12 +22,13 @@ import { AppearanceView } from './views/Appearance'
 import { Providers } from './views/Providers'
 import { SettingsView } from './views/Settings'
 
-type View = 'analyst' | 'data' | 'lumi' | 'connectors' | 'providers' | 'models' | 'appearance' | 'privacy' | 'settings' | 'statement'
+type View = 'analyst' | 'data' | 'dashboards' | 'lumi' | 'connectors' | 'providers' | 'models' | 'appearance' | 'privacy' | 'settings' | 'statement'
 
 const NAV: { id: View; label: string; Icon: (p: { size?: number }) => JSX.Element; soon?: boolean }[] = [
   { id: 'analyst', label: 'Analyst', Icon: IChat },
   { id: 'data', label: 'Data', Icon: ITable },
-  { id: 'lumi', label: 'Lumi Lab', Icon: ISpark, soon: true },
+  { id: 'dashboards', label: 'Dashboards', Icon: IGrid },
+  { id: 'lumi', label: 'NeuroTabs Lab', Icon: ISpark, soon: true },
 ]
 
 /** Pages reached from Settings (not in the sidebar). */
@@ -614,6 +616,7 @@ export default function App(): JSX.Element {
             />
           )}
           {view === 'data' && <DataView datasets={datasets} folders={folders} onOpen={openData} onOpenFolder={openFolder} onClose={closeData} loading={loadingData} />}
+          {view === 'dashboards' && <DashboardsView datasets={datasets} activeDs={activeDs} setActiveDs={setActiveDs} notify={notify} goData={() => setView('data')} />}
           {view === 'lumi' && <LumiLab datasets={datasets} />}
           {view === 'connectors' && <ConnectorsView />}
           {view === 'statement' && (

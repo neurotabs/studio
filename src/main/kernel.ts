@@ -3,7 +3,7 @@ import { ChildProcessWithoutNullStreams, spawn } from 'child_process'
 import { existsSync, mkdirSync } from 'fs'
 import { join } from 'path'
 import { createInterface } from 'readline'
-import type { DatasetProfile, ExecResult, FolderInfo, FolderLoadResult } from '../shared/types'
+import type { DatasetProfile, ExecResult, FolderInfo, FolderLoadResult, PanelData, PanelSpec, PanelType } from '../shared/types'
 import { dataDir, loadSettings } from './store'
 
 type Pending = { resolve: (v: any) => void; reject: (e: Error) => void }
@@ -120,6 +120,13 @@ class Kernel {
     const r = await this.request({ cmd: 'datasets' })
     if (!r.ok) throw new Error(r.error)
     return r.datasets
+  }
+
+  /** Aggregates for one dashboard panel, computed from an open table. Never rows. */
+  async dashPanel(ptype: PanelType, spec: PanelSpec): Promise<{ data: PanelData; title: string; subtitle: string }> {
+    const r = await this.request({ cmd: 'dash_panel', ptype, spec })
+    if (!r.ok) throw new Error(r.error)
+    return { data: r.data, title: r.title, subtitle: r.subtitle }
   }
 
   async configure(connectors: unknown): Promise<void> {

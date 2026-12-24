@@ -3,12 +3,15 @@ import { randomUUID } from 'crypto'
 import { writeFileSync } from 'fs'
 import { join } from 'path'
 import { effectiveLocality } from '../shared/catalog'
-import type { AgentEvent, AgentScope, Cell, ConnectorConfig, ConnectorId, ConnectRequest, ProbeRequest, ProviderConfig, Session, Settings } from '../shared/types'
+import type { AgentEvent, AgentScope, Cell, ConnectorConfig, ConnectorId, ConnectRequest, Dashboard, DashFormat, PanelSpec, PanelType, ProbeRequest, ProviderConfig, Session, Settings } from '../shared/types'
 import { audit, auditFolder, readAudit } from './audit'
 import { kernel } from './kernel'
 import { cancelRun, runAgent } from './orchestrator'
 import { connectorInfo, installConnector, saveConnector } from './connectors'
 import { checkDevice, installPackages } from './setup'
+import { computePanel, deleteDashboard, getDashboard, listDashboards, refreshDashboard, saveDashboard, suggestPanels } from './dashboards'
+import { renderDashboard } from './dashExport'
+import { dashboardHtml } from '../shared/dashPage'
 import { deleteSession, getSession, listSessions, patchSession, saveSession, searchSessions } from './sessions'
 import { testProvider } from './providers/clients'
 import { detectProviders, envKeyFor, listModels } from './providers/detect'
@@ -221,6 +224,36 @@ ipcMain.handle('sessions:delete', (_e, id: string) => {
   deleteSession(id)
   return listSessions()
 })
+
+// ---------------- dashboards
+ipcMain.handle('dash:list', () => listDashboards())
+ipcMain.handle('dash:get', (_e, id: string) => getDashboard(id))
+ipcMain.handle('dash:save', (_e, d: Dashboard) => saveDashboard(d))
+ipcMain.handle('dash:delete', (_e, id: string) => {
+  deleteDashboard(id)
+  return listDashboards()
+})
+ipcMain.handle('dash:panel', (_e, type: PanelType, spec: PanelSpec) => computePanel(type, spec))
+ipcMain.handle('dash:refresh', (_e, d: Dashboard) => refreshDashboard(d))
+ipcMain.handle('dash:suggest', (_e, table: string, request: string) => suggestPanels(table, request))
+ipcMain.handle('dash:export', async (_e, d: Dashboard, format: DashFormat) => {
+  const label = { html: 'Web page', pdf: 'PDF document', png: 'PNG image' }[format]
+  const base = (d.title || 'dashboard').replace(/[^\w.-]+/g, '_').slice(0, 60) || 'dashboard'
+  const r = await dialog.showSaveDialog(win!, {
+    title: `Export dashboard as ${format.toUpperCase()}`,
+    defaultPath: `${base}.${format}`,
+    filters: [{ name: label, extensions: [format] }]
+  })
+  if (r.canceled || !r.filePath) return null
+  if (format === 'html') writeFileSync(r.filePath, dashboardHtml(d), 'utf-8')
+  else writeFileSync(r.filePath, await renderDashboard(d, format))
+  audit({
+    kind: 'export',
+    detail: { file: r.filePath, type: `dashboard-${format}`, panels: d.panels.length, pinnedFigures: d.panels.filter((p) => p.data.kind === 'image' || p.data.kind === 'html').length, aggregatesOnly: true }
+  })
+  return r.filePath
+})
+ipcMain.handle('shell:reveal', (_e, path: string) => shell.showItemInFolder(path))
 
 // ---------------- audit & export
 ipcMain.handle('audit:read', () => readAudit())

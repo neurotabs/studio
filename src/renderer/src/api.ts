@@ -1,5 +1,6 @@
 import type {
   AgentScope, AuditEntry, FolderInfo, FolderLoadResult, Session, SessionEvent, SessionMeta, Cell, DatasetProfile, DetectedProvider, ExecResult,
+  Dashboard, DashboardMeta, DashFormat, DashSuggestResult, PanelData, PanelSpec, PanelType,
   ConnectorConfig, ConnectorId, ConnectorInfo, ConnectorsConfig, ConnectRequest, ProbeRequest, ProbeResult, ProviderConfig, Settings, SetupReport
 } from '@shared/types'
 
@@ -46,6 +47,15 @@ export interface Api {
   deleteSession(id: string): Promise<SessionMeta[]>
   patchSession(id: string, patch: { title?: string; pinned?: boolean }): Promise<SessionMeta[]>
   searchSessions(q: string): Promise<string[]>
+  listDashboards(): Promise<DashboardMeta[]>
+  getDashboard(id: string): Promise<Dashboard | null>
+  saveDashboard(d: Dashboard): Promise<Dashboard>
+  deleteDashboard(id: string): Promise<DashboardMeta[]>
+  computePanel(type: PanelType, spec: PanelSpec): Promise<{ data: PanelData; title: string; subtitle: string }>
+  refreshDashboard(d: Dashboard): Promise<{ dashboard: Dashboard; refreshed: number; failed: string[] }>
+  suggestPanels(table: string, request: string): Promise<DashSuggestResult>
+  exportDashboard(d: Dashboard, format: DashFormat): Promise<string | null>
+  revealFile(path: string): Promise<void>
   readAudit(): Promise<AuditEntry[]>
   openAuditFolder(): Promise<void>
   exportNotebook(cells: Cell[]): Promise<string | null>

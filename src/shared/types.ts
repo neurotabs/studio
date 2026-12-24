@@ -313,3 +313,87 @@ export interface ConnectorInfo {
   missingPackages: string[]
   ready: boolean
 }
+
+// ---------- Dashboards ----------
+
+export type PanelType = 'number' | 'bar' | 'hbar' | 'line' | 'area' | 'donut' | 'hist' | 'heat' | 'table' | 'text' | 'image' | 'html'
+export type PanelAgg = 'count' | 'mean' | 'median' | 'sum' | 'pct'
+
+/** How a panel is computed from a loaded table. Only aggregates ever come out of it. */
+export interface PanelSpec {
+  table: string
+  x?: string
+  y?: string
+  agg?: PanelAgg
+  /** Split into several series (bar, line, area) or rows (table). */
+  by?: string
+  bins?: number
+  top?: number
+  /** number panel with agg "pct": the value of y that counts (default: 1 / True / the last sorted value). */
+  eq?: string
+  /** table panel: columns to summarise. */
+  cols?: string[]
+}
+
+export interface Series {
+  name: string
+  values: (number | null)[]
+  /** Counts under 5 are never shown. */
+  suppressed?: boolean[]
+}
+
+export type PanelData =
+  | { kind: 'number'; value: number | null; label: string; format: 'int' | 'pct' | 'num'; n: number; ci?: [number, number]; suppressed?: boolean }
+  | { kind: 'series'; labels: string[]; series: Series[]; /** histogram: bin edges */ edges?: number[]; xTitle?: string; yTitle?: string; format?: 'int' | 'pct' | 'num'; note?: string }
+  | { kind: 'heat'; xLabels: string[]; yLabels: string[]; values: (number | null)[][]; xTitle?: string; yTitle?: string }
+  | { kind: 'table'; columns: string[]; rows: (string | number | null)[][] }
+  | { kind: 'text'; text: string }
+  | { kind: 'image'; data: string }
+  | { kind: 'html'; html: string }
+
+export interface Panel {
+  id: string
+  type: PanelType
+  title: string
+  subtitle?: string
+  /** Grid size: columns (1-12) and rows. */
+  w: number
+  h: number
+  /** Start colour inside the dashboard's palette. */
+  color?: number
+  /** Present when the panel can be recomputed from an open table. */
+  spec?: PanelSpec
+  data: PanelData
+  updatedAt: string
+}
+
+export interface Dashboard {
+  id: string
+  title: string
+  description?: string
+  theme: 'dark' | 'light'
+  palette: string
+  panels: Panel[]
+  /** Add the "model-generated" banner to the page (for dashboards that show generated data). */
+  generated?: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+export interface DashboardMeta {
+  id: string
+  title: string
+  panels: number
+  palette: string
+  theme: 'dark' | 'light'
+  updatedAt: string
+}
+
+export type DashFormat = 'html' | 'pdf' | 'png'
+
+export interface DashSuggestResult {
+  panels: Panel[]
+  /** One line about what was sent to the AI model, for the receipt. */
+  sent: string
+  skipped: string[]
+}

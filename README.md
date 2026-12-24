@@ -29,6 +29,7 @@ Ask a question about your data in plain language. An AI model plans the analysis
 
 - **Chat-first analysis.** Answers stream in; each analysis step appears as a card with its tables and charts, and the full code is one click away. A notebook drawer lets you edit and re-run any cell, and export to `.ipynb` (code only).
 - **Data Science mode.** Turn it on in the chat box (or start a *Data science analysis* from the sidebar) for prediction and other machine learning, done carefully. See [Data Science mode](#data-science-mode).
+- **Dashboards.** Build your own dashboard from your tables, with animated charts you can hover, then export it as HTML, PDF or PNG. See [Dashboards](#dashboards).
 - **Built-in clinical helpers.** `nt.table1`, `nt.missing_report`, `nt.plausibility` and `nt.predict` give Table 1, missing-data patterns, clinical range checks, and models with AUROC, 95% CIs and calibration. Counts under 5 are shown as "<5".
 - **Any AI model.** Connect a local model (Ollama, LM Studio, llama.cpp), a cloud model (Gemini, DeepSeek, OpenAI, Groq, OpenRouter, any OpenAI-compatible endpoint) or the Claude Code CLI. Switch models from the chat box, which always shows the model in use and whether it runs on this computer or in the cloud.
 - **Open a table or a whole folder.** A folder opens every table inside it (CSV, TSV, Excel with every sheet, Parquet), subfolders included. The AI works with the selected table or folder only, and can find how the tables link.
@@ -51,6 +52,16 @@ For a deeper dive than a quick question. The AI follows a fixed recipe, one stag
 If the best model is not clearly better than the baseline, or the sample or number of events is small, the AI says so and does not recommend the model. Importance shows what a model uses, not what causes the outcome. Per-row predictions are never shown to the AI, and counts under 5 are shown as "<5". Results are for research, not clinical decisions.
 
 Example prompts: *"Is this table ready for a model to predict readmit_30d?"*, *"Predict readmit_30d and tell me honestly if the best model can be trusted."*, *"Find groups of similar patients. Are they real or just noise?"*. The mode asks a lot of the AI, so it works best with a capable model.
+
+## Dashboards
+
+A page of charts and numbers you arrange yourself, then export. Open **Dashboards** in the sidebar.
+
+- **Build it your way.** Add number tiles (with a 95% interval), bars, horizontal bars, line, area, donut, histogram, heat map, summary tables and text notes. The panel builder shows a live preview. *Start from a table* makes a first dashboard in one click, and **Ask AI** proposes panels from your request.
+- **Pin from an analysis.** Any figure or table in a chat has a *Pin* button that adds it to a dashboard.
+- **Arrange and style.** Drag panels to reorder, drag the corner to resize, pick dark or light (new dashboards follow the app theme) and one of five colour palettes. *Refresh* recomputes panels from the open tables, and a saved dashboard reopens even when its table is closed.
+- **Export.** Save as one self-contained HTML file (hover tooltips, no network access), a one-page PDF, or a PNG. Before saving, a preview lists everything the file will contain.
+- **Privacy.** A dashboard keeps only summaries, never rows. There is no scatter plot or row listing, groups, bins and cells under 5 rows are hidden, and columns that look like identifiers are not offered. *Ask AI* sees column names and summary statistics only, uses the model you selected, and follows Strict mode. Pinned figures and tables must be confirmed before export, and every export is written to the audit log.
 
 ## Privacy
 
@@ -158,6 +169,9 @@ npm run dist
 | `python/kernel.py` | Persistent Python kernel: runs code, captures tables and charts, profiles data |
 | `python/nt_health.py` | Clinical helpers (`nt.table1`, `nt.missing_report`, `nt.plausibility`, `nt.predict`) |
 | `python/nt_ds.py` | Data Science mode helpers (`nt.ds_check`, `nt.ds_compare`, `nt.ds_explain`, `nt.ds_subgroups`, `nt.ds_cluster`, `nt.ds_report`) |
+| `python/nt_dash.py` | Dashboard panel maths (counts, means with intervals, bins, heat maps; small groups hidden) |
+| `src/shared/dashCharts.ts`, `dashPage.ts` | Dashboard charts and page, drawn the same way in the app and in exports |
+| `src/main/dashboards.ts`, `dashExport.ts` | Saved dashboards, Ask AI panels, HTML / PDF / PNG export |
 | `python/nt_connectors.py` | Connector functions (`nt.tabpfn`, `nt.medgemma_extract`, `nt.scgpt_embed`, `nt.synapse_generate`) |
 | `src/renderer/` | React UI |
 
@@ -169,7 +183,7 @@ npm run dist
 - **Database connectors**: analyse tables straight from local databases such as MySQL and PostgreSQL.
 - **More connectors** for biomedical data: language, imaging and signals, omics and molecular sequences.
 - Teams (sign-in, shared analyses, team privacy policy).
-- **Dashboards**: panels built from your data, shareable as HTML, PDF or PNG.
+- **Dashboard sharing**: filters, scheduled refresh and share links for teams.
 - **Agent Builder**: Analyst, Scientist and Researcher agents based on team and lab needs.
 - **NeuroTabs hosted fine-tuned LLM**.
 - **Self-hosted MCP server** for NeuroTabs products.

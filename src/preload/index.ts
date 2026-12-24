@@ -57,6 +57,16 @@ const api = {
   patchSession: (id: string, patch: unknown) => invoke('sessions:patch', id, patch),
   searchSessions: (q: string) => invoke('sessions:search', q),
 
+  listDashboards: () => invoke('dash:list'),
+  getDashboard: (id: string) => invoke('dash:get', id),
+  saveDashboard: (d: unknown) => invoke('dash:save', d),
+  deleteDashboard: (id: string) => invoke('dash:delete', id),
+  computePanel: (type: string, spec: unknown) => invoke('dash:panel', type, spec),
+  refreshDashboard: (d: unknown) => invoke('dash:refresh', d),
+  suggestPanels: (table: string, request: string) => invoke('dash:suggest', table, request),
+  exportDashboard: (d: unknown, format: string) => invoke('dash:export', d, format),
+  revealFile: (path: string) => invoke('shell:reveal', path),
+
   readAudit: () => invoke('audit:read'),
   openAuditFolder: () => invoke('audit:open'),
   exportNotebook: (cells: unknown) => invoke('notebook:export', cells),

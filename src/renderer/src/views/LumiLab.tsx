@@ -1,7 +1,7 @@
 import { GENERATED_BANNER, type DatasetProfile } from '@shared/types'
 
 /**
- * Lumi Lab: the two generation tools from the product design. Both are "coming soon":
+ * NeuroTabs Lab: the two generation tools from the product design. Both are "coming soon":
  * the Lumi tabular model is still at the research stage, so the controls are shown but
  * disabled. The LLM never generates patient rows; only Lumi will.
  */
@@ -12,7 +12,7 @@ export function LumiLab({ datasets }: { datasets: DatasetProfile[] }): JSX.Eleme
       <div className="page-head">
         <div>
           <h1>
-            Lumi Lab <span className="soon big">coming soon</span>
+            NeuroTabs Lab <span className="soon big">coming soon</span>
           </h1>
           <p className="muted">
             Lumi is NeuroTabs' own tabular foundation model for biomedical data, built with a biomedical prior (log-normal labs,

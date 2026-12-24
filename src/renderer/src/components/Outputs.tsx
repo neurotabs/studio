@@ -4,6 +4,7 @@ import type { CellOutput } from '@shared/types'
 import { api } from '../api'
 import { ICopy, IDownload, IExpand } from './Icons'
 import { ImageViewer } from './ImageViewer'
+import { PinButton } from './PinButton'
 
 /** A chart or image with a hover toolbar (zoom, copy, export) and a full-screen viewer. */
 function ImageOutput({ data, name }: { data: string; name: string }): JSX.Element {
@@ -26,6 +27,7 @@ function ImageOutput({ data, name }: { data: string; name: string }): JSX.Elemen
         <button onClick={async () => (await api.saveImage(data, name)) && flash('Saved')} title="Export PNG">
           <IDownload size={13} /> Export
         </button>
+        <PinButton type="image" data={{ kind: 'image', data }} title="Pinned figure" />
       </div>
       {msg && <div className="img-flash">{msg}</div>}
       {open && createPortal(<ImageViewer data={data} name={name} onClose={() => setOpen(false)} />, document.body)}
@@ -41,7 +43,12 @@ export function Output({ o, name }: { o: CellOutput; name?: string }): JSX.Eleme
       return <pre className="out-stream">{o.data}</pre>
     case 'html':
       // HTML comes from pandas.to_html in the local kernel (values are escaped by pandas).
-      return <div className="out-html" dangerouslySetInnerHTML={{ __html: o.data }} />
+      return (
+        <div className="out-html-wrap">
+          <div className="out-html" dangerouslySetInnerHTML={{ __html: o.data }} />
+          <PinButton className="html-pin" type="html" data={{ kind: 'html', html: o.data }} title="Pinned table" />
+        </div>
+      )
     case 'image':
       return <ImageOutput data={o.data} name={name ?? 'chart'} />
     case 'error':
