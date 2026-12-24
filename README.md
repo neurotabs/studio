@@ -33,7 +33,7 @@ Ask a question about your data in plain language. An AI model plans the analysis
 - **Built-in clinical helpers.** `nt.table1`, `nt.missing_report`, `nt.plausibility` and `nt.predict` give Table 1, missing-data patterns, clinical range checks, and models with AUROC, 95% CIs and calibration. Counts under 5 are shown as "<5".
 - **Any AI model.** Connect a local model (Ollama, LM Studio, llama.cpp), a cloud model (Gemini, DeepSeek, OpenAI, Groq, OpenRouter, any OpenAI-compatible endpoint) or the Claude Code CLI. Switch models from the chat box, which always shows the model in use and whether it runs on this computer or in the cloud.
 - **Open a table or a whole folder.** A folder opens every table inside it (CSV, TSV, Excel with every sheet, Parquet), subfolders included. The AI works with the selected table or folder only, and can find how the tables link.
-- **Connectors.** Specialist models the analyst can call, all running locally: TabPFN (tabular prediction), MedGemma (clinical notes to columns), scGPT (single-cell embeddings) and [Synapse](https://github.com/mahayasa/synapse) (synthetic tables with a quality and privacy scorecard).
+- **Connectors.** Specialist models the analyst can call, all running locally: TabPFN (tabular prediction), MedGemma (clinical notes to columns), scGPT (single-cell embeddings) and [Synapse](https://github.com/neurotabs/synapse) (synthetic tables with a quality and privacy scorecard).
 - **Charts you can use.** Zoom, pan, copy and export any chart as PNG.
 - **History.** Analyses are saved locally, with search, rename and pin.
 - **Startup check.** On launch the app checks Python, the analysis packages, the AI model and the computer, and installs missing packages only after you click *Proceed to install*.
@@ -139,7 +139,7 @@ Requirements: Node.js 20+, Python 3.9+.
 
 ```powershell
 git clone https://github.com/neurotabs/studio.git
-cd neurotabs-studio
+cd studio
 npm install
 npm run dev       # development, with hot reload
 npm start         # build and run
