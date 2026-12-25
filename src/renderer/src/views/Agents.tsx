@@ -438,6 +438,8 @@ function Workspace(p: Props & { project: AgentProject }): JSX.Element {
   const lookOf = (id?: string): AgentLook => agentById(project, id).look
   const [adding, setAdding] = useState(false)
   const [projSettings, setProjSettings] = useState(false)
+  const [changing, setChanging] = useState(false)
+  const [changeText, setChangeText] = useState('')
   const [q, setQ] = useState('')
   const [side, setSide] = useState(() => window.innerWidth >= 1300)
   const [editing, setEditing] = useState(false)
@@ -691,9 +693,27 @@ function Workspace(p: Props & { project: AgentProject }): JSX.Element {
                           <button className="btn primary" disabled={busy} onClick={() => ag.approvePlan()}>
                             <ICheck size={13} /> Approve the plan
                           </button>
-                          <button className="btn" disabled={busy} onClick={() => input.current?.focus()}>
-                            Change it
+                          <button className={`btn ${changing ? 'on' : ''}`} disabled={busy} onClick={() => setChanging((v) => !v)}>
+                            {changing ? 'Cancel' : 'Change it'}
                           </button>
+                          {changing && (
+                            <form
+                              className="plan-change"
+                              onSubmit={(e) => {
+                                e.preventDefault()
+                                const t = changeText.trim()
+                                if (!t || busy) return
+                                setChangeText('')
+                                setChanging(false)
+                                send(t)
+                              }}
+                            >
+                              <input autoFocus value={changeText} onChange={(e) => setChangeText(e.target.value)} placeholder="What should change in the plan?" maxLength={500} />
+                              <button className="btn primary" type="submit" disabled={busy || !changeText.trim()}>
+                                Send
+                              </button>
+                            </form>
+                          )}
                         </div>
                       ) : null
                     case 'receipt':

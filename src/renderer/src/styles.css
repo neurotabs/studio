@@ -1439,3 +1439,7 @@ html.theme-switching * { transition: background-color 0.2s ease, border-color 0.
 .ag-mention button.on, .ag-mention button:hover { background: var(--surface-2); }
 .ag-page { padding-bottom: 28px; }
 .ag-fine { justify-content: center; text-align: center; max-width: none; margin: 28px auto 0; padding-top: 16px; border-top: 1px solid var(--line); font-size: 12px; line-height: 1.5; flex-wrap: wrap; }
+
+.plan-bar .plan-change { flex-basis: 100%; display: flex; gap: 8px; }
+.plan-bar .plan-change input { flex: 1; min-width: 0; }
+.plan-bar .btn.on { background: var(--surface); }
