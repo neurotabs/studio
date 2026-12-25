@@ -27,18 +27,12 @@
 
 ## Features
 
-- **Chat-first analysis.** Answers stream in; each analysis step appears as a card with its tables and charts, and the full code is one click away. A notebook drawer lets you edit and re-run any cell, and export to `.ipynb` (code only).
-- **Data Science mode.** Turn it on with the *Data science* toggle in the chat box for prediction and other machine learning, done carefully. See [Data Science mode](#data-science-mode).
-- **Dashboards.** Build your own dashboard from your tables, with animated charts you can hover, then export it as HTML, PDF or PNG. See [Dashboards](#dashboards).
-- **Agents.** Switch the **Chat | Agent** toggle (top of the sidebar, or Ctrl+Shift+A) to work with an AI agent on your Excel and CSV files, in a panel of its own. The agent shows every step and proposes each change for you to approve. See [Agents](#agents).
-- **Built-in clinical helpers.** `nt.table1`, `nt.missing_report`, `nt.plausibility` and `nt.predict` give Table 1, missing-data patterns, clinical range checks, and models with AUROC, 95% CIs and calibration. Counts under 5 are shown as "<5".
-- **Any AI model.** Connect a local model (Ollama, LM Studio, llama.cpp), a cloud model (Gemini, DeepSeek, OpenAI, Groq, OpenRouter, any OpenAI-compatible endpoint) or the Claude Code CLI. Switch models from the chat box, which always shows the model in use and whether it runs on this computer or in the cloud.
-- **Open a table or a whole folder.** A folder opens every table inside it (CSV, TSV, Excel with every sheet, Parquet), subfolders included. The AI works with the selected table or folder only, and can find how the tables link.
-- **Connectors.** Specialist models the analyst can call, all running locally: TabPFN (tabular prediction), MedGemma (clinical notes to columns), scGPT (single-cell embeddings) and [Synapse](https://github.com/neurotabs/synapse) (synthetic tables with a quality and privacy scorecard).
-- **Charts you can use.** Zoom, pan, copy and export any chart as PNG.
-- **History.** Analyses are saved locally, with search, rename and pin.
-- **Startup check.** On launch the app checks Python, the analysis packages, the AI model and the computer, and installs missing packages only after you click *Proceed to install*.
-- **Light and dark appearance.**
+- **Chat analysis.** Ask in plain language. Each step shows its tables, charts and the code behind it. Open a table or a whole folder, and use built-in clinical helpers (Table 1, missing data, range checks, prediction with confidence intervals).
+- **Agents.** Switch to Agent mode and an AI agent works on your Excel and CSV files: formulas, cleaning, summaries. You approve every change, and can undo it. See [Agents](#agents).
+- **Data Science mode.** Prediction and other machine learning, done carefully, with a leakage check, a fair baseline and honest limits. See [Data Science mode](#data-science-mode).
+- **Dashboards.** Build your own dashboard with animated charts and export it as HTML, PDF or PNG. See [Dashboards](#dashboards).
+- **Any AI model.** A local model (Ollama, LM Studio, llama.cpp), a cloud model (Gemini, DeepSeek, OpenAI, Groq, OpenRouter, any OpenAI-compatible endpoint) or the Claude Code CLI. Your rows never go to the AI.
+- **Connectors.** Specialist models that run locally: TabPFN, MedGemma, scGPT and [Synapse](https://github.com/neurotabs/synapse).
 
 ## Data Science mode
 
