@@ -205,7 +205,6 @@ npm run dist
 - **More connectors** for biomedical data: language, imaging and signals, omics and molecular sequences.
 - Teams (sign-in, shared analyses, team privacy policy).
 - **Dashboard sharing**: filters, scheduled refresh and share links for teams.
-- **Agent Builder**: describe an agent in your own words, share agent setups with a team, add model tools (prediction, missing-value filling) and run agents on a schedule. A first version of Agents (ready-made roles, approvals, undo) is already in the app.
 - **NeuroTabs hosted fine-tuned LLM**.
 - **Self-hosted MCP server** for NeuroTabs products.
 - **Curated synthetic data** made with the NeuroTabs synthetic data generation method.
