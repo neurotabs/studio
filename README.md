@@ -21,7 +21,7 @@
   <img src="docs/assets/screenshot-chat.png" alt="NeuroTabs Studio opening screen: Chat and Agent modes, Analyst, Data, Dashboards" width="860">
 </p>
 
-Ask questions about your data the way you would ask a colleague. An AI model works out the analysis and writes the Python, your computer runs it, and every answer comes with the code behind it, so you can check the work. Switch to **Agent** mode and an AI agent does hands-on work in your Excel and CSV files instead: it adds formulas, cleans a column or builds a summary table, and shows each change for you to approve before anything is saved. Either way, your rows never go to the AI. It sees only column names, summary statistics and filtered results.
+**NeuroTabs Studio is a private AI data analyst with agents.** Ask questions in plain language, or let an agent work on your Excel and CSV files with your approval. Code runs on your computer, and your rows never go to the AI.
 
 > **Status: research prototype (v0.1.0).** Not for clinical decisions. Lumi, NeuroTabs' tabular foundation model, is still in research, so cohort augmentation and patient simulation are shown as *coming soon*.
 
