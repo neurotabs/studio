@@ -31,7 +31,7 @@
 - **Agents.** Switch to Agent mode and an AI agent works on your Excel and CSV files: formulas, cleaning, summaries. You approve every change, and can undo it. See [Agents](#agents).
 - **Data Science mode.** Prediction and other machine learning, done carefully, with a leakage check, a fair baseline and honest limits. See [Data Science mode](#data-science-mode).
 - **Dashboards.** Build your own dashboard with animated charts and export it as HTML, PDF or PNG. See [Dashboards](#dashboards).
-- **Any AI model.** A local model (Ollama, LM Studio, llama.cpp), a cloud model (Gemini, DeepSeek, OpenAI, Groq, OpenRouter, any OpenAI-compatible endpoint) or the Claude Code CLI. Your rows never go to the AI.
+- **Any AI model.** A local model (Ollama, LM Studio), a cloud model (Gemini, DeepSeek, OpenAI, Groq, OpenRouter, any OpenAI-compatible endpoint) or the Claude Code CLI. Your rows never go to the AI.
 - **Connectors.** Specialist models that run locally: TabPFN, MedGemma, scGPT and [Synapse](https://github.com/neurotabs/synapse).
 
 ## Data Science mode
@@ -122,9 +122,8 @@ NeuroTabs Studio needs one AI model to plan the analysis. Open **Settings → Pr
 
 | Provider | Runs | What to do |
 |---|---|---|
-| **Ollama** | On this computer | Install [Ollama](https://ollama.com/), then download a model, for example `ollama pull llama3.2`. Click **Connect**; the app finds it at `http://127.0.0.1:11434`. |
-| **LM Studio** | On this computer | Install [LM Studio](https://lmstudio.ai/), download a model, open **Developer** and start the local server. Click **Connect**. |
-| **llama.cpp server** | On this computer | Start `llama-server -m your-model.gguf`, then click **Connect**. |
+| **Ollama** | Locally | Install [Ollama](https://ollama.com/), then download a model, for example `ollama pull llama3.2`. Click **Connect**; the app finds it at `http://127.0.0.1:11434`. |
+| **LM Studio** | Locally | Install [LM Studio](https://lmstudio.ai/), download a model, open **Developer** and start the local server. Click **Connect**. |
 | **Claude Code** | Cloud | Install [Claude Code](https://claude.com/claude-code) and run `claude auth login` once. Click **Connect**; no API key is needed. |
 | **Gemini** | Cloud, free tier | Create a free key at [aistudio.google.com](https://aistudio.google.com/) (see below), paste it in **Connect**. |
 | **DeepSeek, OpenAI, Groq, OpenRouter** | Cloud | Create an API key on the provider's site, paste it in **Connect**. |
