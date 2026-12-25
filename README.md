@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/assets/screenshot-home.png" alt="NeuroTabs Studio start screen" width="860">
+  <img src="docs/assets/screenshot-chat.png" alt="NeuroTabs Studio opening screen: Chat and Agent modes, Analyst, Data, Dashboards" width="860">
 </p>
 
 Ask a question about your data in plain language. An AI model plans the analysis and writes Python; the code runs **on your computer**, and every answer comes with the code that produced it. Your rows never go to the AI: it sees column names, summary statistics and filtered results only.
