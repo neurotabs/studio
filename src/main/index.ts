@@ -7,6 +7,9 @@ import type { AgentEvent, AgentScope, Cell, ConnectorConfig, ConnectorId, Connec
 import { audit, auditFolder, readAudit } from './audit'
 import { kernel } from './kernel'
 import { cancelRun, runAgent } from './orchestrator'
+import { cancelProject, decideProposal, runProject } from './agentRunner'
+import { attachFiles, deleteProject, getProject, listProjects, prepareProject, saveProject, sheetsOf, undoProposal } from './agentProjects'
+import { agentById, MAIN_AGENT, type AgentProject, type ProjectEvent, type Proposal } from '../shared/agents'
 import { connectorInfo, installConnector, saveConnector } from './connectors'
 import { checkDevice, installPackages } from './setup'
 import { computePanel, deleteDashboard, getDashboard, listDashboards, refreshDashboard, saveDashboard, suggestPanels } from './dashboards'
@@ -35,6 +38,10 @@ function applyTheme(): void {
 }
 nativeTheme.on('updated', applyTheme)
 
+// A stray error in one feature must not take the whole app down: log it and carry on.
+process.on('uncaughtException', (e) => console.error('uncaughtException', e))
+process.on('unhandledRejection', (e) => console.error('unhandledRejection', e))
+
 function createWindow(): void {
   win = new BrowserWindow({
     width: 1440,
@@ -57,6 +64,11 @@ function createWindow(): void {
   win.setMenuBarVisibility(false)
   applyTheme()
   win.once('ready-to-show', () => win?.show())
+  // If the page process dies (out of memory, a native crash), bring the window back instead of leaving it blank.
+  win.webContents.on('render-process-gone', (_e, d) => {
+    console.error('render-process-gone', d.reason)
+    if (d.reason !== 'clean-exit') setTimeout(() => win?.reload(), 300)
+  })
   // Links open in the system browser, never inside the app.
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:\/\//.test(url)) shell.openExternal(url)
@@ -209,6 +221,40 @@ ipcMain.handle('agent:run', async (e, sessionId: string, question: string, scope
   await runAgent(sessionId, question, scope, { emit }, { ds: ds === true })
 })
 ipcMain.handle('agent:cancel', (_e, sessionId: string) => cancelRun(sessionId))
+
+// ---------------- agent projects
+ipcMain.handle('agents:list', () => listProjects())
+ipcMain.handle('agents:get', (_e, id: string) => getProject(id))
+ipcMain.handle('agents:save', (_e, p: AgentProject) => saveProject(p))
+ipcMain.handle('agents:delete', (_e, id: string) => {
+  cancelProject(id)
+  deleteProject(id)
+  return listProjects()
+})
+ipcMain.handle('agents:pickFiles', async () => {
+  const r = await dialog.showOpenDialog(win!, {
+    title: 'Attach tables to this project',
+    properties: ['openFile', 'multiSelections'],
+    filters: [{ name: 'Tables', extensions: ['xlsx', 'xlsm', 'xls', 'csv', 'tsv', 'txt', 'parquet'] }]
+  })
+  if (r.canceled) return []
+  const out: { path: string; sheets: string[] }[] = []
+  for (const path of r.filePaths) out.push({ path, sheets: await sheetsOf(path).catch(() => []) })
+  return out
+})
+ipcMain.handle('agents:attach', (_e, picks: { path: string; sheets?: string[] }[]) => attachFiles(picks))
+ipcMain.handle('agents:prepare', (_e, files: AgentProject['files']) => prepareProject({ files }))
+ipcMain.handle('agents:run', async (e, project: AgentProject, message: string, phase: 'plan' | 'run', agentId?: string) => {
+  const emit = (event: ProjectEvent): void => {
+    if (!e.sender.isDestroyed()) e.sender.send('agents:event', { projectId: project.id, event })
+  }
+  // Each agent keeps its own conversation with the AI; the first agent keeps the project's id.
+  const agent = agentById(project, agentId)
+  await runProject({ id: project.id, files: project.files, look: agent.look, autonomy: agent.autonomy }, message, phase, { emit }, agent.id === MAIN_AGENT ? project.id : `${project.id}-${agent.id}`)
+})
+ipcMain.handle('agents:cancel', (_e, id: string) => cancelProject(id))
+ipcMain.handle('agents:decide', (_e, proposalId: string, approve: boolean) => decideProposal(proposalId, approve))
+ipcMain.handle('agents:undo', (_e, projectId: string, p: Proposal) => undoProposal(projectId, p))
 
 // ---------------- sessions (analysis history)
 ipcMain.handle('sessions:list', () => listSessions())

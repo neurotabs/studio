@@ -60,10 +60,13 @@ import nt_health as nt  # noqa: E402
 import nt_connectors as ntc  # noqa: E402
 import nt_ds as ntds  # noqa: E402
 import nt_dash as ntdash  # noqa: E402
+import nt_agent as ntag  # noqa: E402
 import nt_folder as nf  # noqa: E402
 
 NS: dict = {"pd": pd, "np": np, "plt": plt, "nt": nt, "__name__": "__notebook__"}
 ntc.NS = NS
+ntag.NS = NS
+NS["ag"] = ntag  # agent tools: stage changes for the user to approve
 # Connectors are reached through nt as well: nt.tabpfn, nt.medgemma_extract, nt.scgpt_embed.
 # Data Science mode helpers.
 for _n in ("ds_check", "ds_compare", "ds_explain", "ds_subgroups", "ds_cluster", "ds_report"):
@@ -479,6 +482,23 @@ def handle(req: dict):
             return {"ok": True, **ntdash.panel(df, req.get("ptype"), spec)}
         except (ValueError, KeyError) as e:
             return {"ok": False, "error": str(e).strip("'\"")}
+    if cmd == "agent_setup":
+        ntag.setup(req.get("tables") or {}, req.get("outDir"))
+        return {"ok": True}
+    if cmd == "agent_info":
+        return {"ok": True, "tables": ntag.info()}
+    if cmd == "agent_sheets":
+        return {"ok": True, "sheets": ntag.sheets(req["path"])}
+    if cmd == "agent_collect":
+        return {"ok": True, "proposals": ntag.collect()}
+    if cmd == "agent_discard":
+        ntag.discard(req.get("ids") or [])
+        return {"ok": True}
+    if cmd == "agent_apply":
+        try:
+            return ntag.apply(req["change"], req.get("snapshotDir"))
+        except (ValueError, OSError) as e:
+            return {"ok": False, "error": str(e)}
     if cmd == "datasets":
         _refresh_dataset_names()
         return {"ok": True, "datasets": [profile(k) for k in DATASETS]}

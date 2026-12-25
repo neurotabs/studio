@@ -6,12 +6,17 @@ import { HistoryList } from './components/HistoryList'
 import { Preloader } from './components/Preloader'
 import { PrivacyStatement } from './components/PrivacyStatement'
 import logo from './assets/logo.png'
-import { IChat, IChevron, IFolder, IGear, IGrid, INodes, IPlus, ISpark, ITable, IUser } from './components/Icons'
+import { IBot, IChat, IChevron, IFolder, IGear, IGrid, IPlus, ISpark, ITable, IUser } from './components/Icons'
+import { AgentAvatar } from './components/AgentAvatar'
+import { useAgents } from './agentState'
+import { AgentsView } from './views/Agents'
+import { roleInfo } from '@shared/agents'
 import { applyAppearance } from './appearance'
 import { OpenDataMenu } from './components/OpenDataMenu'
 import { CloseButton } from './components/CloseButton'
 import { baseName, defaultScopeKey, folderGroups, folderKey, resolveScope, scopeExists, singleTables, toAgentScope } from './scope'
 import { ConnectorsView } from './views/Connectors'
+import { ErrorBoundary } from './components/ErrorBoundary'
 import { Analyst } from './views/Analyst'
 import { DashboardsView } from './views/Dashboards'
 import { DataView } from './views/Data'
@@ -83,6 +88,8 @@ function applyEvent(s: Session, e: AgentEvent): Session {
 export default function App(): JSX.Element {
   const [booted, setBooted] = useState(false)
   const [view, setView] = useState<View>('analyst')
+  // Chat = the analysis screens; Agent = projects with agents that work on your files. Remembered between launches.
+  const [mode, setModeState] = useState<'chat' | 'agent'>(() => (localStorage.getItem('nt-mode') === 'agent' ? 'agent' : 'chat'))
   const [settings, setSettings] = useState<Settings | null>(null)
   const [datasets, setDatasets] = useState<DatasetProfile[]>([])
   // What questions are about: a table name, or "folder:<path>" (see scope.ts).
@@ -110,6 +117,8 @@ export default function App(): JSX.Element {
     window.clearTimeout(toastTimer.current)
     toastTimer.current = window.setTimeout(() => setToast(null), 5000)
   }, [])
+
+  const ag = useAgents(notify)
 
   const updateSession = useCallback((id: string, fn: (s: Session) => Session) => {
     setSessions((all) => {
@@ -208,6 +217,29 @@ export default function App(): JSX.Element {
       }),
     [updateSession, refreshDatasets]
   )
+
+  const chooseMode = useCallback(
+    (m: 'chat' | 'agent') => {
+      setModeState(m)
+      localStorage.setItem('nt-mode', m)
+      // Leave a settings page, so the screen of the chosen mode shows.
+      setView((v) => (SETTINGS_PAGES.includes(v) || v === 'settings' ? 'analyst' : v))
+      if (m === 'chat') refreshDatasets()
+    },
+    [refreshDatasets]
+  )
+
+  // Ctrl+Shift+A switches between Chat and Agent.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'a') {
+        e.preventDefault()
+        chooseMode(mode === 'agent' ? 'chat' : 'agent')
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [mode, chooseMode])
 
   const ask = async (q: string): Promise<void> => {
     const id = currentId
@@ -423,6 +455,8 @@ export default function App(): JSX.Element {
   const kernelOk = kernelInfo.startsWith('Python')
   const runningIds = useMemo(() => new Set(Object.keys(running)), [running])
 
+  const showAgents = mode === 'agent' && !SETTINGS_PAGES.includes(view) && view !== 'settings'
+
   if (!booted) return <Preloader onDone={() => setBooted(true)} />
 
   return (
@@ -436,11 +470,58 @@ export default function App(): JSX.Element {
             <div className="brand-sub">private data analyst</div>
           </div>
         </div>
+        <div className="mode-toggle" role="tablist" aria-label="Mode">
+          <button role="tab" aria-selected={mode === 'chat'} className={mode === 'chat' ? 'on' : ''} onClick={() => chooseMode('chat')} title="Ask questions about your data (Ctrl+Shift+A switches)">
+            <IChat size={14} /> Chat
+          </button>
+          <button role="tab" aria-selected={mode === 'agent'} className={mode === 'agent' ? 'on' : ''} onClick={() => chooseMode('agent')} title="Let an agent work on your files, with your approval (Ctrl+Shift+A switches)">
+            <IBot size={15} /> Agent
+          </button>
+        </div>
+        {mode === 'agent' ? (
+          <>
+            <button
+              className="new-btn"
+              onClick={() => {
+                setView('analyst')
+                ag.startPicking()
+              }}
+            >
+              <IPlus size={15} /> New agent project
+            </button>
+            <div className="side-title ag-side-title">Agent projects</div>
+            <div className="ag-projects">
+              {ag.metas.length === 0 && <div className="side-empty">No projects yet. Choose an agent to start one.</div>}
+              {ag.metas.map((m) => (
+                <button
+                  key={m.id}
+                  className={`ag-proj-item ${ag.currentId === m.id && !ag.picking && view === 'analyst' ? 'on' : ''}`}
+                  onClick={() => {
+                    setView('analyst')
+                    ag.open(m.id)
+                  }}
+                  title={`${m.name}\n${roleInfo(m.look.role).title}`}
+                >
+                  <AgentAvatar role={m.look.role} color={m.look.color} size={28} state={ag.runningIds.has(m.id) ? 'working' : 'idle'} />
+                  <span className="ag-proj-text">
+                    <span className="ag-proj-name">{m.name}</span>
+                    <span className="ag-proj-sub">
+                      {m.look.name} · {roleInfo(m.look.role).title}
+                    </span>
+                  </span>
+                  {ag.runningIds.has(m.id) && <span className="pulse-dot" />}
+                </button>
+              ))}
+            </div>
+            <div className="ag-side-note">
+              <b>Agent mode</b>
+              <span>Agents work on files in a project. You see each step and approve every change before it is saved.</span>
+            </div>
+          </>
+        ) : (
+          <>
         <button className="new-btn" onClick={() => newChat()}>
           <IPlus size={15} /> New analysis
-        </button>
-        <button className="new-btn ds" onClick={() => newChat('ds')} title="Prediction and other machine learning, done carefully">
-          <INodes size={14} /> Data science analysis
         </button>
         <nav>
           {NAV.map(({ id, label, Icon, soon }) => (
@@ -540,6 +621,8 @@ export default function App(): JSX.Element {
             </button>
           ))}
         </div>
+          </>
+        )}
         <div className="side-foot">
           <button
             className="status-strip"
@@ -569,7 +652,14 @@ export default function App(): JSX.Element {
       </aside>
 
       <main className="content">
-        <div key={view === 'analyst' ? `analyst-${currentId}` : view} className="view-anim">
+        {showAgents && settings && (
+          <div key={`agents-${ag.picking ? 'pick' : ag.currentId}`} className="view-anim">
+            <ErrorBoundary label="Agent mode" reset={`${ag.picking}-${ag.currentId}`}>
+              <AgentsView ag={ag} settings={settings} setSettings={setSettings} goProviders={() => setView('providers')} goModels={() => setView('models')} goStatement={() => setView('statement')} notify={notify} />
+            </ErrorBoundary>
+          </div>
+        )}
+        <div key={view === 'analyst' ? `analyst-${currentId}` : view} className="view-anim" style={showAgents ? { display: 'none' } : undefined}>
           {SETTINGS_PAGES.includes(view) && (
             <button className="back-link" onClick={() => setView('settings')}>
               <span className="back-chev">

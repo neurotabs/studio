@@ -28,8 +28,9 @@ Ask a question about your data in plain language. An AI model plans the analysis
 ## Features
 
 - **Chat-first analysis.** Answers stream in; each analysis step appears as a card with its tables and charts, and the full code is one click away. A notebook drawer lets you edit and re-run any cell, and export to `.ipynb` (code only).
-- **Data Science mode.** Turn it on in the chat box (or start a *Data science analysis* from the sidebar) for prediction and other machine learning, done carefully. See [Data Science mode](#data-science-mode).
+- **Data Science mode.** Turn it on with the *Data science* toggle in the chat box for prediction and other machine learning, done carefully. See [Data Science mode](#data-science-mode).
 - **Dashboards.** Build your own dashboard from your tables, with animated charts you can hover, then export it as HTML, PDF or PNG. See [Dashboards](#dashboards).
+- **Agents.** Switch the **Chat | Agent** toggle (top of the sidebar, or Ctrl+Shift+A) to work with an AI agent on your Excel and CSV files, in a panel of its own. The agent shows every step and proposes each change for you to approve. See [Agents](#agents).
 - **Built-in clinical helpers.** `nt.table1`, `nt.missing_report`, `nt.plausibility` and `nt.predict` give Table 1, missing-data patterns, clinical range checks, and models with AUROC, 95% CIs and calibration. Counts under 5 are shown as "<5".
 - **Any AI model.** Connect a local model (Ollama, LM Studio, llama.cpp), a cloud model (Gemini, DeepSeek, OpenAI, Groq, OpenRouter, any OpenAI-compatible endpoint) or the Claude Code CLI. Switch models from the chat box, which always shows the model in use and whether it runs on this computer or in the cloud.
 - **Open a table or a whole folder.** A folder opens every table inside it (CSV, TSV, Excel with every sheet, Parquet), subfolders included. The AI works with the selected table or folder only, and can find how the tables link.
@@ -62,6 +63,30 @@ A page of charts and numbers you arrange yourself, then export. Open **Dashboard
 - **Arrange and style.** Drag panels to reorder, drag the corner to resize, pick dark or light (new dashboards follow the app theme) and one of five colour palettes. *Refresh* recomputes panels from the open tables, and a saved dashboard reopens even when its table is closed.
 - **Export.** Save as one self-contained HTML file (hover tooltips, no network access), a one-page PDF, or a PNG. Before saving, a preview lists everything the file will contain.
 - **Privacy.** A dashboard keeps only summaries, never rows. There is no scatter plot or row listing, groups, bins and cells under 5 rows are hidden, and columns that look like identifiers are not offered. *Ask AI* sees column names and summary statistics only, uses the model you selected, and follows Strict mode. Pinned figures and tables must be confirmed before export, and every export is written to the audit log.
+
+## Agents
+
+Chat answers questions. **Agent mode** does work on your files: it adds formula columns, cleans a column, writes a total, or makes a summary table, and you approve every change before it is saved. Switch with the **Chat | Agent** toggle at the top of the sidebar (or **Ctrl+Shift+A**). Agent mode is a separate panel with its own list of projects, so it never gets mixed up with your analyses.
+
+**Projects and agents**
+- A **project** is a set of Excel or CSV files (you choose the sheets) and one or more agents. Files are read in place on your computer.
+- Pick an agent from a closed set of lab-style roles: **Data Analyst** (Dasha), **Data Helper** (Tabs), **Data Scientist** (Dr. Mochi), **Bioinformatics Assistant** (Gene), **Research Assistant** (Prof. Pip) or a **Custom** agent you describe yourself (a job description and your own rules). Every agent is shown with a cartoon avatar that reacts while it thinks and works, and is always labelled *AI agent*.
+- Give an agent your own **name**, **colour** and **voice** (short and plain, friendly, or formal). The name is cosmetic and is not sent to the AI.
+- **Add more agents to one project** (up to five) with the **+** in the header. Each keeps its own conversation and they share the project's files. Call one by name with **@**: type `@` in the message box, pick an agent, and write the request (`@Tabs fix the dates in column C`).
+- The gear button opens project settings (rename or delete the project). Click an agent to change its settings.
+
+**How a change happens**
+1. You ask. The agent reads the table summaries (never raw rows) and writes a small step of Python, shown in a step card.
+2. The agent's code cannot write files. It can only **stage** a change with the `ag` helpers (`ag.add_column`, `ag.set_cell`, `ag.update_column`, `ag.save_table`). Code that writes files, deletes, or uses the network is refused.
+3. You see a **proposal card** with a before and after preview. Formulas are written as real Excel formulas and **recomputed and compared with pandas**; a formula that does not match is refused before you see it.
+4. You press **Approve** or **Reject**. Before an approved change to a file you attached, a **snapshot** is taken, and **Undo** puts the file back (a new file made by the agent is simply removed).
+5. Workbooks with charts, pictures, pivot tables, macros or external links, and CSV files that would need formulas, are never rewritten: the result is saved as a **copy** and your original stays untouched.
+
+**How much it asks first.** Choose per agent: *Ask before every change*, *Ask only for my files* (new files are made freely, changes to your attached files still need approval), or *Plan first* (the agent proposes a plan and waits for your go-ahead before it works).
+
+**Limits.** New formulas show their values after the file is opened in Excel (the file library cannot calculate them). `.xls` and Parquet files are saved as an Excel copy. Agents ask a lot of a model, so a capable model works best; small local models may stage a wrong change, which is why nothing is written without you. Agents give no clinical advice and are not for clinical decisions.
+
+**Privacy.** The same rules as chat: raw rows never go to the AI, cloud models get the schema and aggregates only, Strict mode blocks cloud models, counts under 5 are shown as "<5", and every approved change is written to the local audit log.
 
 ## Privacy
 
@@ -169,6 +194,9 @@ npm run dist
 | `python/kernel.py` | Persistent Python kernel: runs code, captures tables and charts, profiles data |
 | `python/nt_health.py` | Clinical helpers (`nt.table1`, `nt.missing_report`, `nt.plausibility`, `nt.predict`) |
 | `python/nt_ds.py` | Data Science mode helpers (`nt.ds_check`, `nt.ds_compare`, `nt.ds_explain`, `nt.ds_subgroups`, `nt.ds_cluster`, `nt.ds_report`) |
+| `python/nt_agent.py` | Agent mode `ag` helpers: staged changes, formula checks, apply with snapshot |
+| `src/main/agentRunner.ts`, `agentProjects.ts` | Agent loop with approval, blocked code, saved projects, undo |
+| `src/renderer/src/views/Agents.tsx` | Agent panel: picker, setup, workspace, proposals, `@` mentions |
 | `python/nt_dash.py` | Dashboard panel maths (counts, means with intervals, bins, heat maps; small groups hidden) |
 | `src/shared/dashCharts.ts`, `dashPage.ts` | Dashboard charts and page, drawn the same way in the app and in exports |
 | `src/main/dashboards.ts`, `dashExport.ts` | Saved dashboards, Ask AI panels, HTML / PDF / PNG export |
@@ -184,7 +212,7 @@ npm run dist
 - **More connectors** for biomedical data: language, imaging and signals, omics and molecular sequences.
 - Teams (sign-in, shared analyses, team privacy policy).
 - **Dashboard sharing**: filters, scheduled refresh and share links for teams.
-- **Agent Builder**: Analyst, Scientist and Researcher agents based on team and lab needs.
+- **Agent Builder**: describe an agent in your own words, share agent setups with a team, add model tools (prediction, missing-value filling) and run agents on a schedule. A first version of Agents (ready-made roles, approvals, undo) is already in the app.
 - **NeuroTabs hosted fine-tuned LLM**.
 - **Self-hosted MCP server** for NeuroTabs products.
 - **Curated synthetic data** made with the NeuroTabs synthetic data generation method.

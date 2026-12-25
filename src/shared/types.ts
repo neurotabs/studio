@@ -173,11 +173,15 @@ export interface Cell {
 
 export interface ChatItem {
   id: string
-  kind: 'user' | 'assistant' | 'step' | 'note' | 'error' | 'receipt'
+  kind: 'user' | 'assistant' | 'step' | 'note' | 'error' | 'receipt' | 'proposal' | 'plan'
   text?: string
   streaming?: boolean
   cellId?: string
   receipt?: Receipt
+  /** Agent projects: the change this item shows, or (plan) a plan waiting for approval. */
+  proposalId?: string
+  /** Agent projects: which agent wrote or was asked this. */
+  agentId?: string
 }
 
 /** What left the machine for one LLM call: shown as a receipt under the answer. */
@@ -205,7 +209,7 @@ export type AgentEvent =
 
 export interface AuditEntry {
   at: string
-  kind: 'llm-request' | 'llm-response' | 'blocked' | 'kernel-exec' | 'dataset-load' | 'dataset-close' | 'export' | 'install'
+  kind: 'llm-request' | 'llm-response' | 'blocked' | 'kernel-exec' | 'dataset-load' | 'dataset-close' | 'export' | 'install' | 'agent-write'
   provider?: string
   locality?: Locality
   detail: unknown

@@ -5,7 +5,7 @@ import { CodeEditor } from './CodeEditor'
 import { Outputs } from './Outputs'
 
 /** One analysis step inline in the conversation: what ran, and what it produced. */
-export function StepCard({ cell, index, onRun, busy }: { cell: Cell; index: number; onRun: (source: string) => void; busy: boolean }): JSX.Element {
+export function StepCard({ cell, index, onRun, busy, readOnly }: { cell: Cell; index: number; onRun: (source: string) => void; busy: boolean; readOnly?: boolean }): JSX.Element {
   const [showCode, setShowCode] = useState(false)
   const [draft, setDraft] = useState(cell.source)
   const ta = useRef<HTMLTextAreaElement>(null)
@@ -43,6 +43,7 @@ export function StepCard({ cell, index, onRun, busy }: { cell: Cell; index: numb
           <CodeEditor
             ref={ta}
             className="step-code step-edit"
+            readOnly={readOnly}
             value={draft}
             onChange={setDraft}
             label={`Code of cell ${index + 1}. You can edit it and run it.`}
@@ -60,6 +61,7 @@ export function StepCard({ cell, index, onRun, busy }: { cell: Cell; index: numb
               }
             }}
           />
+          {!readOnly && (
           <div className="step-actions">
             <button className="btn sm primary" onClick={run} disabled={!draft.trim() || running || busy} title={busy ? 'Wait for the AI to finish' : 'Run (Shift+Enter)'}>
               <IPlay size={12} /> Run {changed ? 'edited code' : 'again'}
@@ -76,6 +78,7 @@ export function StepCard({ cell, index, onRun, busy }: { cell: Cell; index: numb
             )}
             <span className="muted small grow step-hint">Runs on this computer. The AI sees the new result only if you ask about it.</span>
           </div>
+          )}
         </div>
       </div>
       {running && <div className="shimmer" />}

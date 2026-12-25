@@ -71,6 +71,7 @@ interface Props {
   placeholder?: string
   label?: string
   className?: string
+  readOnly?: boolean
 }
 
 /**
@@ -78,7 +79,7 @@ interface Props {
  * exactly the same font and layout, so typing, the caret and selection work as in any textarea.
  */
 export const CodeEditor = forwardRef<HTMLTextAreaElement, Props>(function CodeEditor(
-  { value, onChange, onBlur, onKeyDown, placeholder, label, className = '' },
+  { value, onChange, onBlur, onKeyDown, placeholder, label, className = '', readOnly },
   ref
 ) {
   const colored = useMemo(() => highlightPython(value), [value])
@@ -97,6 +98,7 @@ export const CodeEditor = forwardRef<HTMLTextAreaElement, Props>(function CodeEd
         value={value}
         placeholder={placeholder}
         aria-label={label}
+        readOnly={readOnly}
         onChange={(e) => onChange(e.target.value)}
         onBlur={onBlur}
         onKeyDown={onKeyDown}

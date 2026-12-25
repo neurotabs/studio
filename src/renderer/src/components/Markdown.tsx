@@ -70,7 +70,8 @@ export function Markdown({ text }: { text: string }): JSX.Element {
       i++
       continue
     }
-    const para: string[] = []
+    // The first line always goes in, so a half-streamed table row ("| Topic", no closing bar yet) cannot stall the loop.
+    const para: string[] = [lines[i++]]
     while (i < lines.length && lines[i].trim() && !/^(```|#{1,4}\s|\s*([-*]|\d+\.)\s+|\s*\|)/.test(lines[i])) para.push(lines[i++])
     blocks.push(
       <p key={k++}>

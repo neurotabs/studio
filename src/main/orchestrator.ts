@@ -90,9 +90,9 @@ DATA SCIENCE MODE IS ON: prediction and machine learning, done carefully. Work i
 4 Explain: nt.ds_explain(); nt.ds_subgroups('<column>'). 5 Report: nt.ds_report(). Similar rows: nt.ds_cluster(df, features=[...]) without outcomes or ids.
 Rules: use these helpers. If they do not cover the request, write code with the same discipline (split first, fit on train only, baseline, cross-validate, test once, seed 42). Give the test score with its 95% interval next to the baseline. If the model is not clearly better than the baseline, or ds_check warned of few events or a small sample, say so and do not recommend it. Importance is not cause. Never print per-row predictions. Research, not clinical advice. If the data is too small for the request, say what is needed.`
 
-const CODE_RE = /```(?:python|py)?[ \t]*\r?\n([\s\S]*?)```/i
+export const CODE_RE = /```(?:python|py)?[ \t]*\r?\n([\s\S]*?)```/i
 
-function makeReceipt(p: ProviderConfig, messages: ChatMsg[], withheld: string[]): Receipt {
+export function makeReceipt(p: ProviderConfig, messages: ChatMsg[], withheld: string[]): Receipt {
   const contained = ['column names, types and missingness', 'summary statistics (counts under 5 suppressed)']
   if (messages.some((m) => m.content.startsWith('Result of your code'))) contained.push('filtered summaries of code results')
   return {
@@ -106,7 +106,7 @@ function makeReceipt(p: ProviderConfig, messages: ChatMsg[], withheld: string[])
 }
 
 /** Newest turns first until the budget is used; older code results are shortened before they are dropped. */
-function fitHistory(history: ChatMsg[], budget: number): ChatMsg[] {
+export function fitHistory(history: ChatMsg[], budget: number): ChatMsg[] {
   const out: ChatMsg[] = []
   let used = 0
   for (let i = history.length - 1; i >= 0; i--) {

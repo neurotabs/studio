@@ -198,11 +198,19 @@ export function Analyst(p: Props): JSX.Element {
     }
   }, [])
 
+  // Grow the box with the text. Measured only while it is visible: a hidden box (the other mode is on screen) reports 0 and would stay squashed.
   useEffect(() => {
-    if (input.current) {
-      input.current.style.height = 'auto'
-      input.current.style.height = Math.min(input.current.scrollHeight, 200) + 'px'
+    const el = input.current
+    if (!el) return
+    const fit = (): void => {
+      if (!el.offsetParent) return
+      el.style.height = 'auto'
+      el.style.height = Math.min(Math.max(el.scrollHeight, 28), 200) + 'px'
     }
+    fit()
+    const ro = new ResizeObserver(fit)
+    ro.observe(el.parentElement ?? el)
+    return () => ro.disconnect()
   }, [q])
 
   const send = (text: string): void => {
@@ -388,6 +396,8 @@ export function Analyst(p: Props): JSX.Element {
                           {it.text}
                         </div>
                       )
+                    default:
+                      return null
                   }
                 })}
                 {busy && !p.items.some((x) => x.streaming) && (

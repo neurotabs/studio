@@ -53,3 +53,4 @@ export const IGrip = (p: P): JSX.Element => <S {...p}><circle cx="9" cy="6" r="1
 export const IPalette = (p: P): JSX.Element => <S {...p}><path d="M12 3a9 9 0 1 0 0 18c1.4 0 2-1 1.6-2.2-.4-1.1.3-2.3 1.6-2.3H17a4 4 0 0 0 4-4c0-5-4-9.5-9-9.5z" /><circle cx="8" cy="11" r="1" fill="currentColor" /><circle cx="12" cy="7.5" r="1" fill="currentColor" /><circle cx="16" cy="11" r="1" fill="currentColor" /></S>
 export const IShare = (p: P): JSX.Element => <S {...p}><path d="M12 15V4M8 8l4-4 4 4" /><path d="M5 13v6h14v-6" /></S>
 export const IEye = (p: P): JSX.Element => <S {...p}><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></S>
+export const IBot = (p: P): JSX.Element => <S {...p}><rect x="4" y="8" width="16" height="12" rx="4" /><path d="M12 8V4M9 14v1M15 14v1M2 13v3M22 13v3" /><circle cx="12" cy="3.5" r="1" fill="currentColor" /></S>

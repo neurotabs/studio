@@ -1,3 +1,4 @@
+import type { AgentProject, AgentProjectMeta, ProjectEvent, ProjectFile, ProjectInfo, Proposal } from '@shared/agents'
 import type {
   AgentScope, AuditEntry, FolderInfo, FolderLoadResult, Session, SessionEvent, SessionMeta, Cell, DatasetProfile, DetectedProvider, ExecResult,
   Dashboard, DashboardMeta, DashFormat, DashSuggestResult, PanelData, PanelSpec, PanelType,
@@ -41,6 +42,18 @@ export interface Api {
   setTextZoom(factor: number): void
   closeData(target: { names?: string[]; folder?: string }): Promise<string[]>
   folders(): Promise<FolderInfo[]>
+  listAgentProjects(): Promise<AgentProjectMeta[]>
+  getAgentProject(id: string): Promise<AgentProject | null>
+  saveAgentProject(p: AgentProject): Promise<void>
+  deleteAgentProject(id: string): Promise<AgentProjectMeta[]>
+  pickAgentFiles(): Promise<{ path: string; sheets: string[] }[]>
+  attachAgentFiles(picks: { path: string; sheets?: string[] }[]): Promise<ProjectFile[]>
+  prepareAgentProject(files: ProjectFile[]): Promise<ProjectInfo>
+  runAgentProject(project: AgentProject, message: string, phase: 'plan' | 'run', agentId?: string): Promise<void>
+  cancelAgentProject(id: string): Promise<void>
+  decideProposal(proposalId: string, approve: boolean): Promise<void>
+  undoProposal(projectId: string, p: Proposal): Promise<Proposal>
+  onProjectEvent(cb: (e: { projectId: string; event: ProjectEvent }) => void): () => void
   listSessions(): Promise<SessionMeta[]>
   getSession(id: string): Promise<Session | null>
   saveSession(s: Session): Promise<void>
