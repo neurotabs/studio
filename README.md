@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>Private, local-first AI data analyst</b><br>
-  Works with any table, specialised in health and biomedical data with the Lumi model.
+  Works with any table, specialised in health and biomedical data with a tabular foundation model.
 </p>
 
 <p align="center">
@@ -23,7 +23,7 @@
 
 **NeuroTabs Studio is a private AI data analyst with agents.** Ask questions in plain language, or let an agent work on your Excel and CSV files with your approval. Code runs on your computer, and your rows never go to the AI.
 
-> **Status: research prototype (v0.1.0).** Not for clinical decisions. Lumi, NeuroTabs' tabular foundation model, is still in research, so cohort augmentation and patient simulation are shown as *coming soon*.
+> **Status: research prototype (v0.1.0).** Not for clinical decisions. NeuroTabs' tabular foundation model is still in research, so cohort augmentation and patient simulation are shown as *coming soon*.
 
 ## Features
 
