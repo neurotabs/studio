@@ -10,12 +10,36 @@ export type Autonomy = 'ask' | 'ask-original' | 'plan'
 
 export type Tone = 'short' | 'friendly' | 'formal'
 
+/** The model one agent uses. Without it the agent uses the app's current model. */
+export interface AgentModel {
+  providerId: string
+  model: string
+  /** Only for providers that support it (Claude Code). */
+  effort?: string
+}
+
+/** An agent saved in the user's own library, reusable in any project. Holds the agent only: no files, chat or memory of a project. */
+export interface SavedAgent {
+  id: string
+  look: AgentLook
+  autonomy: Autonomy
+  savedAt: string
+}
+
 export interface AgentLook {
+  /** Set when this agent came from, or was saved to, the user's library. */
+  libraryId?: string
+  /** This agent's own model; leave out to follow the app's model. */
+  model?: AgentModel
   role: AgentRole
   /** The name the user gave this agent, shown in chat and reports. */
   name: string
   /** A key of AGENT_COLORS. */
   color: string
+  /** Custom agents: the role the user gives the agent, shown instead of "Custom agent". Display only, never sent to the AI. */
+  title?: string
+  /** Custom agents: which character to show (robot, cat, fox, ...). */
+  avatar?: string
   tone: Tone
   /** Custom agents: what the agent is for (one paragraph) and its rules (one per line). */
   job?: string
@@ -52,7 +76,7 @@ export const ROLES: RoleInfo[] = [
   {
     role: 'analyst',
     title: 'Data Analyst',
-    defaultName: 'Dasha',
+    defaultName: 'Dash',
     blurb: 'Answers questions about your tables, adds sums and formulas, and makes summaries.',
     examples: ['Sum revenue by region', 'Add a margin column', 'Summarise this sheet'],
     limits: 'Does not model or predict. Asks before it changes any file.',
@@ -76,7 +100,7 @@ export const ROLES: RoleInfo[] = [
   {
     role: 'scientist',
     title: 'Data Scientist',
-    defaultName: 'Dr. Mochi',
+    defaultName: 'Lamda',
     blurb: 'Prediction and machine learning, done without leakage and with honest numbers.',
     examples: ['Predict the outcome', 'Compare models', 'Which columns matter most?'],
     limits: 'Needs enough rows and events. Says so when a model is not better than a baseline.',
@@ -100,7 +124,7 @@ export const ROLES: RoleInfo[] = [
   {
     role: 'researcher',
     title: 'Research Assistant',
-    defaultName: 'Prof. Pip',
+    defaultName: 'Sigmoid',
     blurb: 'Helps with the research loop around your data: study plan, methods text and what was actually run.',
     examples: ['Write the methods text for what we ran', 'Make an analysis plan', 'List what to report'],
     limits: 'No literature search yet. It does not invent references and cannot replace a scientist.',
@@ -124,6 +148,9 @@ export const ROLES: RoleInfo[] = [
 
 export const roleInfo = (r: AgentRole): RoleInfo => ROLES.find((x) => x.role === r) ?? ROLES[0]
 
+/** The role tag shown for an agent: what the user wrote for a custom agent, else the role's own title. */
+export const lookTitle = (l: Pick<AgentLook, 'role' | 'title'>): string => (l.role === 'custom' && l.title?.trim() ? l.title.trim() : roleInfo(l.role).title)
+
 export const AUTONOMY_LABEL: Record<Autonomy, { label: string; sub: string }> = {
   ask: { label: 'Ask before every change', sub: 'You approve each change, including new files.' },
   'ask-original': { label: 'Ask only for my files', sub: 'New files are made freely. Changes to a file you attached still need approval.' },
@@ -140,7 +167,18 @@ export const TONE_PROMPT: Record<Tone, string> = {
 
 // ---------- projects ----------
 
+/** A folder from this computer linked to a project. Tables inside are read in place. */
+export interface ProjectFolder {
+  path: string
+  /** read: the agent never changes files here (results go to the project's output folder). write: changes still need approval and a snapshot. */
+  access: 'read' | 'write'
+}
+
 export interface ProjectFile {
+  /** The linked folder this file came from, if any. */
+  folder?: string
+  /** A folder inside the project (for example "raw" or "reports") the user put this file in. */
+  group?: string
   path: string
   sheet?: string
   /** The name of the table in the kernel. */
@@ -183,7 +221,45 @@ export interface ProjectAgent {
   autonomy: Autonomy
 }
 
+/** Something an agent remembers between sessions, in plain words. Kept as a note the user can read, edit and delete. Never rows, patients, keys or secrets. */
+export interface MemoryNote {
+  id: string
+  agentId: string
+  kind: 'fact' | 'playbook'
+  /** Playbooks have a short title ("How we clean the sample sheet"). */
+  title?: string
+  text: string
+  at: string
+  /** A lesson proposed by the agent waits for Keep or Remove. Only kept notes are used. */
+  status: 'proposed' | 'kept'
+  /** How many times the agent has suggested the same thing. */
+  seen: number
+}
+
+/** A standing goal worked on across sessions. The agent checks "done when" with real computations before it calls a goal done. */
+export interface Goal {
+  id: string
+  agentId: string
+  outcome: string
+  doneWhen: string[]
+  constraints: string
+  deadline?: string
+  status: 'draft' | 'planned' | 'active' | 'blocked' | 'done'
+  steps: { text: string; done: boolean }[]
+  /** Results of the "done when" checks, from the last run. */
+  checks: { text: string; pass: boolean; evidence: string }[]
+  /** The question the agent is waiting on, when blocked. */
+  question?: string
+  log: { at: string; text: string }[]
+  /** Runs used so far, and the limit. */
+  runs: number
+  maxRuns: number
+  createdAt: string
+}
+
 export interface AgentProject {
+  memory?: MemoryNote[]
+  goals?: Goal[]
   id: string
   name: string
   /** The first agent. More agents are in `extraAgents`; use agentsOf(). */
@@ -195,6 +271,9 @@ export interface AgentProject {
   /** The agent working right now (stamps its messages). */
   workingAgent?: string
   files: ProjectFile[]
+  /** Whole folders linked to the project, and the names of folders made inside it. */
+  folders?: ProjectFolder[]
+  groups?: string[]
   items: import('./types').ChatItem[]
   cells: import('./types').Cell[]
   proposals: Proposal[]
@@ -219,6 +298,8 @@ export type ProjectEvent =
   | { type: 'proposal'; proposal: Proposal }
   | { type: 'proposal-update'; proposal: Proposal }
   | { type: 'plan-ready' }
+  | { type: 'memory'; note: MemoryNote }
+  | { type: 'goal'; goal: Goal }
 
 export interface ProjectInfo {
   /** Per table: what it is and how its columns map to letters, so formulas can be written. */

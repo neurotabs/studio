@@ -64,7 +64,7 @@ Chat answers questions. **Agent mode** does work on your files: it adds formula 
 
 **Projects and agents**
 - A **project** is a set of Excel or CSV files (you choose the sheets) and one or more agents. Files are read in place on your computer.
-- Pick an agent from a closed set of lab-style roles: **Data Analyst** (Dasha), **Data Helper** (Tabs), **Data Scientist** (Dr. Mochi), **Bioinformatics Assistant** (Gene), **Research Assistant** (Prof. Pip) or a **Custom** agent you describe yourself (a job description and your own rules). Every agent is shown with a cartoon avatar that reacts while it thinks and works, and is always labelled *AI agent*.
+- Pick an agent from a closed set of lab-style roles: **Data Analyst** (Dash), **Data Helper** (Tabs), **Data Scientist** (Lamda), **Bioinformatics Assistant** (Gene), **Research Assistant** (Sigmoid) or a **Custom** agent you describe yourself (a job description and your own rules). Every agent is shown with a cartoon avatar that reacts while it thinks and works, and is always labelled *AI agent*.
 - Give an agent your own **name**, **colour** and **voice** (short and plain, friendly, or formal). The name is cosmetic and is not sent to the AI.
 - **Add more agents to one project** (up to five) with the **+** in the header. Each keeps its own conversation and they share the project's files. Call one by name with **@**: type `@` in the message box, pick an agent, and write the request (`@Tabs fix the dates in column C`).
 - The gear button opens project settings (rename or delete the project). Click an agent to change its settings.

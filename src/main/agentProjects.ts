@@ -1,6 +1,6 @@
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'fs'
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'fs'
 import { basename, dirname, extname, join } from 'path'
-import type { AgentProject, AgentProjectMeta, ProjectFile, ProjectInfo, Proposal } from '../shared/agents'
+import { roleInfo, type AgentProject, type AgentProjectMeta, type ProjectFile, type ProjectInfo, type Proposal } from '../shared/agents'
 import { audit } from './audit'
 import { kernel } from './kernel'
 import { dataDir } from './store'
@@ -34,6 +34,47 @@ export function listProjects(): AgentProjectMeta[] {
     }
   }
   return out.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+}
+
+/** Ids of the projects that match a search: names, agent names, role titles, file and sheet names, and the conversation text. Table rows are never read. */
+export function searchProjects(query: string): string[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean)
+  if (!words.length) return []
+  const hits: string[] = []
+  for (const f of readdirSync(dir())) {
+    if (!f.endsWith('.json') || f.endsWith('.llm.json')) continue
+    try {
+      const p: AgentProject = JSON.parse(readFileSync(join(dir(), f), 'utf-8'))
+      const agents = [p.look, ...(p.extraAgents ?? []).map((a) => a.look)]
+      const hay = [
+        p.name,
+        ...agents.flatMap((l) => [l.name, l.role, roleInfo(l.role).title, l.title ?? ""]),
+        ...p.files.flatMap((x) => [basename(x.path), x.sheet ?? '', x.table]),
+        ...p.items.map((i) => i.text ?? ''),
+        ...p.proposals.map((x) => x.title)
+      ]
+        .join('\n')
+        .toLowerCase()
+      if (words.every((w) => hay.includes(w))) hits.push(p.id)
+    } catch {
+      /* skip a damaged file */
+    }
+  }
+  return hits
+}
+
+/** Every saved project, whole. Used to find where a saved agent is in use. */
+export function allProjects(): AgentProject[] {
+  const out: AgentProject[] = []
+  for (const f of readdirSync(dir())) {
+    if (!f.endsWith('.json') || f.endsWith('.llm.json')) continue
+    try {
+      out.push(JSON.parse(readFileSync(join(dir(), f), 'utf-8')))
+    } catch {
+      /* skip a damaged file */
+    }
+  }
+  return out
 }
 
 export function getProject(id: string): AgentProject | null {
@@ -85,7 +126,53 @@ export async function attachFiles(picks: { path: string; sheets?: string[] }[]):
 }
 
 /** Make the kernel ready for a project: load any table that is not open, tell the agent tools where the files are, and describe the sheets. */
-export async function prepareProject(p: Pick<AgentProject, 'files'>): Promise<ProjectInfo> {
+/** Tables inside a folder (two levels deep). Hidden, system and Office temp files are skipped. Listed, not read. */
+export function scanFolder(root: string, max = 40): string[] {
+  const out: string[] = []
+  const walk = (d: string, depth: number): void => {
+    let names: string[] = []
+    try {
+      names = readdirSync(d).sort((a, b) => a.localeCompare(b))
+    } catch {
+      return
+    }
+    for (const n of names) {
+      if (out.length >= max) return
+      if (n.startsWith('.') || n.startsWith('~$') || n === 'node_modules') continue
+      const full = join(d, n)
+      let st
+      try {
+        st = statSync(full)
+      } catch {
+        continue
+      }
+      if (st.isDirectory()) depth < 2 && walk(full, depth + 1)
+      else if (TABLE_EXTS.has(extname(n).toLowerCase())) out.push(full)
+    }
+  }
+  walk(root, 0)
+  return out
+}
+
+export async function attachFolder(path: string, access: 'read' | 'write'): Promise<ProjectFile[]> {
+  const found = scanFolder(path)
+  if (!found.length) throw new Error('No Excel, CSV or Parquet files were found in that folder.')
+  const files = await attachFiles(found.map((p) => ({ path: p })))
+  return files.map((f) => ({ ...f, folder: path }))
+}
+
+/** Where copies and new files go: next to the first file you can write to, else a folder kept inside the project. */
+function outputDir(p: Pick<AgentProject, 'id' | 'files' | 'folders'>): string | null {
+  const readOnly = new Set((p.folders ?? []).filter((f) => f.access === 'read').map((f) => f.path))
+  const w = p.files.find((f) => existsSync(f.path) && !(f.folder && readOnly.has(f.folder)))
+  if (w) return dirname(w.path)
+  if (!p.files.some((f) => existsSync(f.path))) return null
+  const d = join(dir(), safeId(p.id), 'output')
+  mkdirSync(d, { recursive: true })
+  return d
+}
+
+export async function prepareProject(p: Pick<AgentProject, 'files'> & Partial<Pick<AgentProject, 'id' | 'folders'>>): Promise<ProjectInfo> {
   const open = new Set((await kernel.datasets()).map((d) => d.name))
   for (const f of p.files) {
     if (open.has(f.table) || !existsSync(f.path)) continue
@@ -95,10 +182,11 @@ export async function prepareProject(p: Pick<AgentProject, 'files'>): Promise<Pr
       /* reported below as missing */
     }
   }
-  const tables: Record<string, { path: string; sheet?: string | null }> = {}
-  for (const f of p.files) tables[f.table] = { path: f.path, sheet: f.sheet }
-  const first = p.files.find((f) => existsSync(f.path))
-  await kernel.agentSetup(tables, first ? dirname(first.path) : null)
+  const tables: Record<string, { path: string; sheet?: string | null; readonly?: boolean }> = {}
+  const readOnly = new Set((p.folders ?? []).filter((f) => f.access === 'read').map((f) => f.path))
+  for (const f of p.files) tables[f.table] = { path: f.path, sheet: f.sheet, readonly: Boolean(f.folder && readOnly.has(f.folder)) }
+  const out = p.id ? outputDir({ id: p.id, files: p.files, folders: p.folders }) : (() => { const first = p.files.find((f) => existsSync(f.path)); return first ? dirname(first.path) : null })()
+  await kernel.agentSetup(tables, out)
   const info = await kernel.agentInfo()
   const known = new Set(info.map((t) => t.table))
   for (const f of p.files) {

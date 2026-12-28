@@ -1,9 +1,11 @@
 import { randomUUID } from 'crypto'
 import { basename } from 'path'
 import { effectiveLocality } from '../shared/catalog'
-import { roleInfo, TONE_PROMPT, type AgentProject, type ProjectEvent, type ProjectInfo, type Proposal } from '../shared/agents'
+import { applyGoalReply, extractMemory, goalPrompt, memoryPrompt } from './agentMemory'
+import { roleInfo, TONE_PROMPT, type Goal, type MemoryNote, type AgentProject, type ProjectEvent, type ProjectInfo, type Proposal } from '../shared/agents'
 import type { Cell, ProviderConfig } from '../shared/types'
 import { audit } from './audit'
+import { learnModel } from './providers/manage'
 import { kernel } from './kernel'
 import { CODE_RE, fitHistory, makeReceipt } from './orchestrator'
 import { prepareProject, snapshotDir } from './agentProjects'
@@ -20,7 +22,8 @@ import { loadSettings } from './store'
  */
 
 type Hooks = { emit: (e: ProjectEvent) => void }
-type Project = Pick<AgentProject, 'id' | 'look' | 'autonomy' | 'files'>
+type Project = Pick<AgentProject, 'id' | 'look' | 'autonomy' | 'files' | 'folders'> & { agentId?: string; memory?: MemoryNote[] }
+export type GoalRun = { goal: Goal; phase: 'plan' | 'step' }
 
 const controllers = new Map<string, AbortController>()
 const waiting = new Map<string, { project: string; resolve: (approve: boolean) => void }>()
@@ -125,6 +128,8 @@ ${infoText(info)}
 Data
 ${schema}
 
+${memoryPrompt(project.memory ?? [], project.agentId ?? 'main')}
+
 How to answer: write like a helpful colleague. Open with what you did or found, with the key numbers. Keep it short; mention a limit only if it changes how the result should be read.${planNote}`
 }
 
@@ -136,10 +141,18 @@ const outcome = (p: Proposal): string => {
   return `Change ${p.id} (${p.title}) FAILED to apply: ${p.error ?? 'unknown error'}. Tell the user plainly.`
 }
 
-export async function runProject(project: Project, message: string, phase: 'plan' | 'run', hooks: Hooks, historyKey: string = project.id): Promise<void> {
+export async function runProject(project: Project, message: string, phase: 'plan' | 'run', hooks: Hooks, historyKey: string = project.id, goalRun?: GoalRun): Promise<void> {
+  let goal = goalRun?.goal
+  if (goalRun) message = goalPrompt(goalRun.goal, goalRun.phase)
   const settings = loadSettings()
-  const saved = settings.providers.find((p) => p.id === settings.activeProviderId)
-  const provider: ProviderConfig | undefined = saved && { ...saved, locality: effectiveLocality(saved, saved.model) }
+  // This agent's own model, if it has one and the provider still offers it; otherwise the app's current model.
+  const own = project.look.model
+  const ownProvider = own && settings.providers.find((p) => p.id === own.providerId)
+  const useOwn = Boolean(ownProvider && (ownProvider.models ?? []).some((m) => m.id === own!.model))
+  const saved = useOwn ? ownProvider : settings.providers.find((p) => p.id === settings.activeProviderId)
+  const model = useOwn ? own!.model : saved?.model
+  const provider: ProviderConfig | undefined = saved && { ...saved, model, effort: useOwn ? own!.effort : undefined, locality: effectiveLocality(saved, model) }
+  if (own && !useOwn) hooks.emit({ type: 'note', text: 'This agent\'s own model is no longer available, so it is using the app\'s current model.' })
   if (!provider) {
     hooks.emit({ type: 'error', message: 'No AI model selected yet. Add one in Providers.' })
     return hooks.emit({ type: 'done' })
@@ -190,12 +203,30 @@ export async function runProject(project: Project, message: string, phase: 'plan
       audit({ kind: 'llm-request', provider: provider.name, locality: provider.locality, detail: { model: provider.model, agent: project.look.role, messages: lastMessages } })
       const id = randomUUID()
       hooks.emit({ type: 'text-start', id })
-      const reply = await chat(provider, lastMessages, signal, (d) => hooks.emit({ type: 'delta', id, text: d }))
+      const reply = await chat(provider, lastMessages, signal, (d) => hooks.emit({ type: 'delta', id, text: d }), (u) => {
+        hooks.emit({ type: 'usage', usage: u })
+        if (u.model && provider.type === 'claude-code') learnModel(provider.id, u.model)
+      })
       audit({ kind: 'llm-response', provider: provider.name, locality: provider.locality, detail: reply })
       history.push({ role: 'assistant', content: reply })
       const m = CODE_RE.exec(reply)
-      const prose = reply.replace(CODE_RE, '').trim()
+      let prose = reply.replace(CODE_RE, '').trim()
+      // Memory lines and goal markers are read here and taken out of the text the user sees.
+      const mem = extractMemory(prose, project.agentId ?? 'main', project.memory ?? [])
+      prose = mem.prose
+      for (const n of mem.notes) {
+        hooks.emit({ type: 'memory', note: n })
+        project.memory = [...(project.memory ?? []).filter((x) => x.id !== n.id), n]
+      }
+      if (mem.refused.length) hooks.emit({ type: 'note', text: `Not remembered: ${mem.refused[0]}. Memory never holds data, IDs or secrets.` })
+      if (goal && goalRun) {
+        const r = applyGoalReply(goal, prose, goalRun.phase)
+        goal = r.goal
+        prose = r.prose
+        hooks.emit({ type: 'goal', goal })
+      }
       hooks.emit({ type: 'text-end', id, text: prose })
+      if (goalRun?.phase === 'plan') break
 
       if (phase === 'plan') {
         hooks.emit({ type: 'plan-ready' })

@@ -12,6 +12,87 @@ const SKIN = '#f1c9a5'
 const SKIN_SHADE = '#e2b48c'
 const INK = '#2b2b33'
 
+
+/** Characters a custom agent can choose. Animals and a few extra people, in the same flat style as the role avatars. */
+const CREATURES = ['cat', 'fox', 'bear', 'owl', 'bunny', 'astronaut']
+const OWN_EYES = ['owl', 'astronaut']
+const HUMANS: string[] = ['analyst', 'helper', 'scientist', 'bioinfo', 'researcher']
+
+function Creature({ id, c }: { id: string; c: string }): JSX.Element {
+  switch (id) {
+    case 'cat':
+      return (
+        <g>
+          <path d="M18 28L19 10l12 10zM46 28L45 10 33 20z" fill="#f0b27a" />
+          <path d="M21 24l.8-9 6 5zM43 24l-.8-9-6 5z" fill="#f7c6c0" />
+          <ellipse cx="32" cy="35" rx="15.5" ry="14" fill="#f0b27a" />
+          <path d="M26 20l1 4M32 19v4M38 20l-1 4" stroke="#c98a52" strokeWidth="1.6" strokeLinecap="round" />
+          <path d="M30 39l2 2 2-2z" fill="#e58f95" />
+          <path d="M19 40l-7-1M19 43l-7 2M45 40l7-1M45 43l7 2" stroke="#8a6a4a" strokeWidth="1" strokeLinecap="round" />
+        </g>
+      )
+    case 'fox':
+      return (
+        <g>
+          <path d="M17 30L16 8l14 13zM47 30L48 8 34 21z" fill="#ee8a3a" />
+          <path d="M20 22l-.5-8 6 5zM44 22l.5-8-6 5z" fill="#3a2a24" />
+          <ellipse cx="32" cy="35" rx="15.5" ry="14" fill="#ee8a3a" />
+          <path d="M17 38c5 1 10 5 15 11 5-6 10-10 15-11-1 8-7 14-15 14s-14-6-15-14z" fill="#fff6ea" />
+          <ellipse cx="32" cy="42" rx="2.4" ry="1.8" fill="#2b2b33" />
+        </g>
+      )
+    case 'bear':
+      return (
+        <g>
+          <circle cx="19" cy="21" r="6.5" fill="#9a6a45" />
+          <circle cx="45" cy="21" r="6.5" fill="#9a6a45" />
+          <circle cx="19" cy="21" r="3.2" fill="#d9a77c" />
+          <circle cx="45" cy="21" r="3.2" fill="#d9a77c" />
+          <ellipse cx="32" cy="35" rx="15.5" ry="15" fill="#9a6a45" />
+          <ellipse cx="32" cy="41" rx="6.5" ry="5" fill="#e4bf9a" />
+          <ellipse cx="32" cy="39" rx="2.4" ry="1.7" fill="#2b2b33" />
+        </g>
+      )
+    case 'bunny':
+      return (
+        <g>
+          <rect x="21" y="2" width="7" height="25" rx="3.5" fill="#f4ece6" />
+          <rect x="36" y="2" width="7" height="25" rx="3.5" fill="#f4ece6" />
+          <rect x="23" y="6" width="3" height="17" rx="1.5" fill="#f5b8c4" />
+          <rect x="38" y="6" width="3" height="17" rx="1.5" fill="#f5b8c4" />
+          <ellipse cx="32" cy="36" rx="14.5" ry="13.5" fill="#f4ece6" />
+          <path d="M30.4 39.6h3.2l-1.6 2z" fill="#f08aa0" />
+        </g>
+      )
+    case 'owl':
+      return (
+        <g>
+          <path d="M18 26L16 10l12 8zM46 26l2-16-12 8z" fill="#8b6b4e" />
+          <ellipse cx="32" cy="35" rx="16" ry="15" fill="#a9825f" />
+          <circle cx="25" cy="33" r="7.5" fill="#f7efe3" />
+          <circle cx="39" cy="33" r="7.5" fill="#f7efe3" />
+          <circle cx="25.5" cy="33.5" r="3.2" fill="#2b2b33" />
+          <circle cx="38.5" cy="33.5" r="3.2" fill="#2b2b33" />
+          <circle cx="26.5" cy="32.4" r="1" fill="#fff" />
+          <circle cx="39.5" cy="32.4" r="1" fill="#fff" />
+          <path d="M29.5 40l2.5 4 2.5-4z" fill="#f0a93b" />
+        </g>
+      )
+    default: // astronaut
+      return (
+        <g>
+          <circle cx="32" cy="34" r="17" fill="#e9eef6" stroke="#c6cfdd" strokeWidth="1.5" />
+          <ellipse cx="32" cy="35" rx="12.5" ry="10.5" fill="#26334d" />
+          <ellipse cx="27" cy="31" rx="4.5" ry="2.4" fill="#fff" opacity=".28" transform="rotate(-20 27 31)" />
+          <circle cx="27.5" cy="36" r="1.9" fill="#bfe4ff" />
+          <circle cx="36.5" cy="36" r="1.9" fill="#bfe4ff" />
+          <path d="M28.5 41q3.5 2.5 7 0" fill="none" stroke="#bfe4ff" strokeWidth="1.4" strokeLinecap="round" />
+          <rect x="29" y="14" width="6" height="3.5" rx="1.5" fill={c} />
+        </g>
+      )
+  }
+}
+
 function Hair({ role }: { role: AgentRole }): JSX.Element {
   switch (role) {
     case 'helper': // ponytail
@@ -130,9 +211,14 @@ function Extras({ role, c }: { role: AgentRole; c: string }): JSX.Element {
   }
 }
 
-export function AgentAvatar({ role, color, size = 44, state = 'idle', title }: { role: AgentRole; color: string; size?: number; state?: AvatarState; title?: string }): JSX.Element {
+export function AgentAvatar({ role: roleIn, color, size = 44, state = 'idle', title, avatar }: { role: AgentRole; color: string; size?: number; state?: AvatarState; title?: string; avatar?: string }): JSX.Element {
   const col = AGENT_COLORS[color] ?? AGENT_COLORS.blue
-  const robot = role === 'custom'
+  // Only a custom agent can choose how it looks; the other roles keep their own character.
+  const pick = roleIn === 'custom' ? avatar ?? 'robot' : roleIn
+  const creature = CREATURES.includes(pick) ? pick : null
+  const wizard = pick === 'wizard'
+  const role: AgentRole = HUMANS.includes(pick) ? (pick as AgentRole) : roleIn
+  const robot = role === 'custom' && !creature && !wizard
   return (
     <svg className={`av ${state}`} width={size} height={size} viewBox="0 0 64 64" role="img" aria-label={title ?? `${role} agent avatar`}>
       <circle cx="32" cy="32" r="31" fill={col.soft} />
@@ -145,7 +231,9 @@ export function AgentAvatar({ role, color, size = 44, state = 'idle', title }: {
           <path d="M8 66c0-12 10-18 24-18s24 6 24 18z" fill={col.main} />
           <path d="M26 48h12v5c0 3-12 3-12 0z" fill={robot ? '#aab2c2' : SKIN_SHADE} />
           {/* head */}
-          {robot ? (
+          {creature ? (
+            <Creature id={creature} c={col.main} />
+          ) : robot ? (
             <rect x="17" y="17" width="30" height="30" rx="9" fill="#d3d9e6" />
           ) : (
             <>
@@ -154,14 +242,26 @@ export function AgentAvatar({ role, color, size = 44, state = 'idle', title }: {
               <ellipse cx="46.2" cy="35" rx="2.2" ry="3" fill={SKIN_SHADE} />
             </>
           )}
-          <Hair role={role} />
+          {wizard && (
+            <g>
+              <path d="M20 44c2 12 22 12 24 0-4 3-8 4-12 4s-8-1-12-4z" fill="#f1f1f4" />
+              <path d="M13 26q19-6 38 0-3 4-19 4t-19-4z" fill={col.main} />
+              <path d="M21 27L33 3l9 24z" fill={col.main} />
+              <path d="M33 11l1 2.4 2.4.3-1.8 1.7.5 2.5-2.1-1.2-2.1 1.2.5-2.5-1.8-1.7 2.4-.3z" fill="#ffe27a" />
+            </g>
+          )}
+          {!creature && !wizard && <Hair role={role} />}
           {/* eyes and mouth */}
-          <g className="av-eyes" fill={INK}>
-            <ellipse cx="26" cy="34.5" rx="1.8" ry="2.2" />
-            <ellipse cx="38" cy="34.5" rx="1.8" ry="2.2" />
-          </g>
-          <path className="av-mouth" d={state === 'done' ? 'M27 41q5 5 10 0' : state === 'thinking' ? 'M29 42h6' : 'M28 41q4 3 8 0'} fill="none" stroke={INK} strokeWidth="1.6" strokeLinecap="round" />
-          <Extras role={role} c={col.main} />
+          {!(creature && OWN_EYES.includes(creature)) && (
+            <>
+              <g className="av-eyes" fill={INK}>
+                <ellipse cx="26" cy="34.5" rx="1.8" ry="2.2" />
+                <ellipse cx="38" cy="34.5" rx="1.8" ry="2.2" />
+              </g>
+              <path className="av-mouth" d={state === 'done' ? 'M27 41q5 5 10 0' : state === 'thinking' ? 'M29 42h6' : 'M28 41q4 3 8 0'} fill="none" stroke={INK} strokeWidth="1.6" strokeLinecap="round" />
+            </>
+          )}
+          {!creature && !wizard && <Extras role={role} c={col.main} />}
         </g>
       </g>
       {state === 'thinking' && (
@@ -186,3 +286,20 @@ export function AgentAvatar({ role, color, size = 44, state = 'idle', title }: {
     </svg>
   )
 }
+
+/** What a custom agent can look like, in the order shown in the picker. */
+export const AVATAR_CHOICES: { id: string; label: string }[] = [
+  { id: 'robot', label: 'Robot' },
+  { id: 'cat', label: 'Cat' },
+  { id: 'fox', label: 'Fox' },
+  { id: 'bear', label: 'Bear' },
+  { id: 'owl', label: 'Owl' },
+  { id: 'bunny', label: 'Bunny' },
+  { id: 'astronaut', label: 'Astronaut' },
+  { id: 'wizard', label: 'Wizard' },
+  { id: 'analyst', label: 'Glasses' },
+  { id: 'helper', label: 'Ponytail' },
+  { id: 'scientist', label: 'Goggles' },
+  { id: 'bioinfo', label: 'Headset' },
+  { id: 'researcher', label: 'Professor' }
+]

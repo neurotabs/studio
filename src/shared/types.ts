@@ -12,6 +12,8 @@ export interface ProviderConfig {
   baseUrl?: string
   command?: string
   model?: string
+  /** Claude Code only: how hard the model thinks (low, medium, high, xhigh, max). */
+  effort?: string
   locality: Locality
   /** Which catalog entry this provider was connected from (see shared/catalog.ts). */
   catalogId?: string
@@ -19,6 +21,19 @@ export interface ProviderConfig {
   models?: ModelEntry[]
   hasKey?: boolean
   lastTest?: ProviderTestResult
+}
+
+/** What the provider reported for one reply. Only real numbers; nothing here is estimated. */
+export interface ModelUsage {
+  /** Tokens the conversation used (input side). */
+  used: number
+  /** The model's context size, when the provider reports it. */
+  limit?: number
+  /** The exact model that answered (for example "claude-sonnet-5-5"), when reported. */
+  model?: string
+  effort?: string
+  /** Claude plan usage reported by Claude Code: how much of each window is used (0 to 1) and when it resets (unix seconds). */
+  plan?: { fiveHour?: { used: number; resetsAt: number }; sevenDay?: { used: number; resetsAt: number } }
 }
 
 export interface ModelEntry {
@@ -204,6 +219,7 @@ export type AgentEvent =
   | { type: 'cell'; cell: Cell }
   | { type: 'receipt'; receipt: Receipt }
   | { type: 'note'; text: string }
+  | { type: 'usage'; usage: ModelUsage }
   | { type: 'done' }
   | { type: 'error'; message: string }
 
@@ -397,6 +413,9 @@ export type DashFormat = 'html' | 'pdf' | 'png'
 
 export interface DashSuggestResult {
   panels: Panel[]
+  /** Titles of existing panels the agent suggests removing. Nothing is removed until the user approves. */
+  remove: string[]
+  agent: { name: string; role: string }
   /** One line about what was sent to the AI model, for the receipt. */
   sent: string
   skipped: string[]

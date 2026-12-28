@@ -2,7 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { FOLDER_PREFIX, isFolderKey } from '../scope'
 import { DASH_CSS, dashVarStyle, dateLabel, exportLines, GAP_PX, newDashboard, newPanel, PALETTES, ROW_PX, typeInfo, canRefresh } from '@shared/dashPage'
-import type { Dashboard, DashboardMeta, DashFormat, DatasetProfile, Panel, PanelSpec, PanelType } from '@shared/types'
+import { AGENT_COLORS, ROLES, lookTitle, roleInfo, type AgentModel, type AgentRole, type SavedAgent } from '@shared/agents'
+import { AgentAvatar } from '../components/AgentAvatar'
+import type { DashSuggestResult, Dashboard, DashboardMeta, DashFormat, DatasetProfile, Panel, PanelSpec, PanelType } from '@shared/types'
 import { GENERATED_BANNER } from '@shared/types'
 import { api, errText } from '../api'
 import { IClose, ICopy, IEdit, IEye, IGrip, IPalette, IPlus, IRefresh, IShare, ISpark, ITrash } from '../components/Icons'
@@ -39,15 +41,13 @@ async function starterPanels(p: DatasetProfile): Promise<Panel[]> {
   if (donutCol) plan.push({ type: 'donut', spec: { table: p.name, x: donutCol.name }, w: 4 })
   if (numeric[1] && numeric[2]) plan.push({ type: 'heat', spec: { table: p.name, x: numeric[1].name, y: numeric[2].name } })
   plan.push({ type: 'table', spec: { table: p.name, by: group && group !== outcome ? group : undefined, cols: numeric.slice(0, 3).map((c) => c.name).concat(outcome ? [outcome] : []) } })
+  // All panels are asked for at once instead of one after another.
+  const results = await Promise.all(plan.map((s) => api.computePanel(s.type, s.spec).catch(() => null)))
   const out: Panel[] = []
-  for (const s of plan) {
-    try {
-      const r = await api.computePanel(s.type, s.spec)
-      out.push(newPanel(s.type, r.data, r.title, { subtitle: r.subtitle, spec: s.spec, color: out.length % 3, ...(s.w ? { w: s.w } : {}), ...(s.h ? { h: s.h } : {}) }))
-    } catch {
-      /* skip what cannot be computed */
-    }
-  }
+  results.forEach((r, i) => {
+    const s = plan[i]
+    if (r) out.push(newPanel(s.type, r.data, r.title, { subtitle: r.subtitle, spec: s.spec, color: out.length % 3, ...(s.w ? { w: s.w } : {}), ...(s.h ? { h: s.h } : {}) }))
+  })
   return out
 }
 
@@ -74,6 +74,8 @@ export function DashboardsView({ datasets: all, activeDs, setActiveDs, notify, g
   }, [all, activeDs])
   const [list, setList] = useState<DashboardMeta[] | null>(null)
   const [open, setOpen] = useState<Dashboard | null>(null)
+  // An in-app question instead of window.confirm: the system dialog leaves text boxes unable to take typing in Electron on Windows.
+  const [delAsk, setDelAsk] = useState<DashboardMeta | null>(null)
 
   const reload = useCallback(() => api.listDashboards().then(setList), [])
   useEffect(() => {
@@ -151,9 +153,9 @@ export function DashboardsView({ datasets: all, activeDs, setActiveDs, notify, g
             <button
               className="icon-btn dl-del"
               title="Delete dashboard"
-              onClick={async (e) => {
+              onClick={(e) => {
                 e.stopPropagation()
-                if (window.confirm(`Delete "${d.title || 'Untitled dashboard'}"? This cannot be undone.`)) setList(await api.deleteDashboard(d.id))
+                setDelAsk(d)
               }}
             >
               <ITrash size={14} />
@@ -161,6 +163,22 @@ export function DashboardsView({ datasets: all, activeDs, setActiveDs, notify, g
           </div>
         ))}
       </div>
+      {delAsk &&
+        createPortal(
+        <div className="modal-back" onMouseDown={(e) => e.target === e.currentTarget && setDelAsk(null)}>
+          <div className="modal" style={{ padding: '22px 24px', width: 'min(420px, 92vw)' }}>
+            <div className="modal-title">Delete “{delAsk.title || 'Untitled dashboard'}”?</div>
+            <p className="muted">This cannot be undone. Your tables are not touched.</p>
+            <div className="row end">
+              <button onClick={() => setDelAsk(null)}>Cancel</button>
+              <button className="primary" onClick={async () => { const id = delAsk.id; setDelAsk(null); setList(await api.deleteDashboard(id)) }}>
+                Delete dashboard
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
     </div>
   )
 }
@@ -211,6 +229,24 @@ function Editor({ initial, datasets: openTables, onPick, notify, goData, onBack 
 
   const setPanel = (id: string, fn: (p: Panel) => Panel): void => change((d) => ({ ...d, panels: d.panels.map((p) => (p.id === id ? fn(p) : p)) }))
   const addPanels = (ps: Panel[]): void => change((d) => ({ ...d, panels: [...d.panels, ...ps] }))
+  // "Ask agent" runs in the background: close the window and keep working, you get a notice when it finishes.
+  const [job, setJob] = useState<AskJob | null>(null)
+  const runAsk = async (table: string, request: string, who: { role: AgentRole; name: string; model?: AgentModel }): Promise<void> => {
+    setJob({ busy: true, startedAt: Date.now(), draft: null, error: null, name: who.name })
+    try {
+      const r = await api.suggestPanels(table, request, who, dash.panels.map((p) => p.title).filter(Boolean))
+      setJob((j) => ({ busy: false, startedAt: j?.startedAt ?? Date.now(), endedAt: Date.now(), draft: r, error: null, name: r.agent.name }))
+      notify(`${r.agent.name} finished: ${r.panels.length} new panel${r.panels.length === 1 ? '' : 's'}${r.remove.length ? ` and ${r.remove.length} to remove` : ''} ready to review. Open "Review proposal".`)
+    } catch (e) {
+      setJob((j) => ({ busy: false, startedAt: j?.startedAt ?? Date.now(), endedAt: Date.now(), draft: null, error: errText(e), name: who.name }))
+      notify(`${who.name} could not finish: ${errText(e)}`)
+    }
+  }
+  const applyAgent = (ps: Panel[], remove: string[]): void => {
+    change((d) => ({ ...d, panels: [...d.panels.filter((p) => !remove.includes(p.title)), ...ps] }))
+    const who = job?.draft?.agent.name ?? job?.name ?? 'The agent'
+    notify(`${who} finished building the dashboard: ${ps.length} panel${ps.length === 1 ? '' : 's'} added${remove.length ? `, ${remove.length} removed` : ''}.`)
+  }
 
   const refresh = async (): Promise<void> => {
     setBusy('Refreshing')
@@ -327,8 +363,8 @@ function Editor({ initial, datasets: openTables, onPick, notify, goData, onBack 
         <button onClick={() => setBuilder({})}>
           <IPlus size={14} /> Add panel
         </button>
-        <button onClick={() => setAiOpen(true)} title="Ask the AI model to propose panels">
-          <ISpark size={14} /> Ask AI
+        <button className={job?.busy ? 'ask-busy' : job?.draft ? 'ask-ready' : ''} onClick={() => setAiOpen(true)} title={job?.busy ? `${job.name} is working. Click to see the progress.` : job?.draft ? 'A proposal is ready to review' : 'Ask an agent to build or change panels'}>
+          <ISpark size={14} /> {job?.busy ? `${job.name} is working…` : job?.draft ? 'Review proposal' : 'Ask agent'}
         </button>
         <button onClick={refresh} disabled={!refreshable || busy !== null} title={refreshable ? 'Recompute panels from the open tables' : 'No panel is linked to a table'}>
           <IRefresh size={14} /> Refresh
@@ -443,7 +479,7 @@ function Editor({ initial, datasets: openTables, onPick, notify, goData, onBack 
           }}
         />
       )}
-      {aiOpen && <AskAi datasets={datasets} onPick={onPick} onClose={() => setAiOpen(false)} onAdd={addPanels} goData={goData} />}
+      {aiOpen && <AskAi datasets={datasets} job={job} onRun={runAsk} onDiscard={() => setJob(null)} onPick={onPick} onClose={() => setAiOpen(false)} onAdd={applyAgent} goData={goData} />}
       {exportOpen && (
         <ExportDialog
           dash={dash}
@@ -458,32 +494,68 @@ function Editor({ initial, datasets: openTables, onPick, notify, goData, onBack 
 
 // ------------------------------------------------------------------------------------------------ ask the AI
 
-function AskAi({ datasets, onPick, onClose, onAdd, goData }: { datasets: DatasetProfile[]; onPick: (table: string) => void; onClose: () => void; onAdd: (p: Panel[]) => void; goData: () => void }): JSX.Element {
+// ------------------------------------------------------------------------------------------------ ask the agent
+
+type AskJob = { busy: boolean; startedAt: number; endedAt?: number; draft: DashSuggestResult | null; error: string | null; name: string }
+
+/** A bar that fills while the agent works (the time is not known, so it slows down as it nears the end) and completes when it finishes. */
+function WorkBar({ job }: { job: AskJob }): JSX.Element {
+  const [now, setNow] = useState(Date.now())
+  useEffect(() => {
+    if (!job.busy) return
+    const t = window.setInterval(() => setNow(Date.now()), 250)
+    return () => window.clearInterval(t)
+  }, [job.busy])
+  const sec = Math.max(0, ((job.busy ? now : job.endedAt ?? now) - job.startedAt) / 1000)
+  const pct = job.busy ? Math.min(92, Math.round(92 * (1 - Math.exp(-sec / 12)))) : 100
+  const stage = sec < 2 ? 'Reading the column names and summaries' : sec < 8 ? `Asking ${job.name} to design panels` : 'Building the panels from computed results'
+  return (
+    <div className="ask-prog" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
+      <div className="ask-prog-bar">
+        <i style={{ width: `${pct}%` }} />
+      </div>
+      <div className="ask-prog-text">
+        <span>{job.busy ? stage : 'Finished'}</span>
+        <span className="muted small">
+          {pct}% · {Math.floor(sec)} s
+        </span>
+      </div>
+    </div>
+  )
+}
+
+/** "Ask agent": an agent proposes panels (and removals) as a preview. Nothing changes until the user approves. */
+function AskAi({ datasets, job, onRun, onDiscard, onPick, onClose, onAdd, goData }: { datasets: DatasetProfile[]; job: AskJob | null; onRun: (table: string, request: string, who: { role: AgentRole; name: string; model?: AgentModel }) => void; onDiscard: () => void; onPick: (table: string) => void; onClose: () => void; onAdd: (p: Panel[], remove: string[]) => void; goData: () => void }): JSX.Element {
   const [table, setTable] = useState(datasets[0]?.name ?? '')
   const [request, setRequest] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [done, setDone] = useState<{ n: number; sent: string; skipped: string[] } | null>(null)
-
-  const run = async (): Promise<void> => {
-    setBusy(true)
-    setError(null)
-    try {
-      const r = await api.suggestPanels(table, request)
-      if (r.panels.length) onAdd(r.panels)
-      setDone({ n: r.panels.length, sent: r.sent, skipped: r.skipped })
-    } catch (e) {
-      setError(errText(e))
-    } finally {
-      setBusy(false)
-    }
-  }
+  const [library, setLibrary] = useState<SavedAgent[]>([])
+  const [pick, setPick] = useState('analyst')
+  const [drop, setDrop] = useState<Set<string>>(new Set())
+  const draft = job?.draft ?? null
+  useEffect(() => {
+    api.agentLibrary().then(setLibrary).catch(() => {})
+  }, [])
+  useEffect(() => {
+    if (draft) setDrop(new Set(draft.remove))
+  }, [draft])
+  const who = ((): { role: AgentRole; name: string; model?: AgentModel } => {
+    const s = library.find((x) => x.id === pick)
+    if (s) return { role: s.look.role, name: s.look.name, model: s.look.model }
+    const r = roleInfo(pick as AgentRole)
+    return { role: r.role, name: r.defaultName }
+  })()
+  const col = AGENT_COLORS[roleInfo(who.role).color]?.main
+  const busy = Boolean(job?.busy)
+  const error = job?.error ?? null
 
   return createPortal(
     <div className="modal-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal sm">
+      <div className="modal sm" style={{ ['--ag' as string]: col }}>
         <div className="modal-head">
-          <div className="modal-title">Ask the AI to build panels</div>
+          <div className="modal-title row" style={{ gap: 8 }}>
+            <AgentAvatar role={draft ? (draft.agent.role as AgentRole) : who.role} color={roleInfo(who.role).color} size={28} state={busy ? 'thinking' : draft ? 'done' : 'idle'} />
+            Ask {draft ? draft.agent.name : busy && job ? job.name : who.name}
+          </div>
           <button className="icon-btn" onClick={onClose}>
             <IClose size={15} />
           </button>
@@ -491,29 +563,82 @@ function AskAi({ datasets, onPick, onClose, onAdd, goData }: { datasets: Dataset
         <div className="modal-scroll">
           {!datasets.length ? (
             <>
-              <p className="muted">Open a table first. The AI sees its column names and summary statistics, never the rows.</p>
+              <p className="muted">Open a table first. The agent sees its column names and summary statistics, never the rows.</p>
               <button onClick={() => { onClose(); goData() }}>Go to Data</button>
             </>
-          ) : done ? (
+          ) : busy && job ? (
             <>
-              <p>{done.n ? `Added ${done.n} panel${done.n === 1 ? '' : 's'} to the dashboard. Edit, resize or remove them as you like.` : 'No panel could be built from that answer.'}</p>
-              <p className="muted small">{done.sent}</p>
-              {done.skipped.length > 0 && (
+              <WorkBar job={job} />
+              <p className="muted small">You can close this window. {job.name} keeps working and you will get a notice when the proposal is ready.</p>
+              <div className="row">
+                <button onClick={onClose}>Keep working in the background</button>
+              </div>
+            </>
+          ) : draft ? (
+            <>
+              <WorkBar job={job!} />
+              <p>
+                {draft.agent.name} proposes {draft.panels.length ? `${draft.panels.length} new panel${draft.panels.length === 1 ? '' : 's'}` : 'no new panels'}
+                {draft.remove.length ? ` and removing ${draft.remove.length}` : ''}. Nothing changes until you approve.
+              </p>
+              {draft.panels.length > 0 && (
+                <ul className="ag-draft">
+                  {draft.panels.map((p) => (
+                    <li key={p.id}>
+                      <b>{p.title}</b> <span className="muted small">{p.type}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {draft.remove.length > 0 && (
+                <>
+                  <div className="ag-sec-sm">Remove</div>
+                  {draft.remove.map((t) => (
+                    <label key={t} className="ag-check">
+                      <input type="checkbox" checked={drop.has(t)} onChange={(e) => setDrop((s) => { const n = new Set(s); e.target.checked ? n.add(t) : n.delete(t); return n })} /> {t}
+                    </label>
+                  ))}
+                </>
+              )}
+              <p className="muted small">{draft.sent}</p>
+              {draft.skipped.length > 0 && (
                 <ul className="muted small">
-                  {done.skipped.map((s) => (
+                  {draft.skipped.map((s) => (
                     <li key={s}>Skipped: {s}</li>
                   ))}
                 </ul>
               )}
               <div className="row">
-                <button className="primary" onClick={onClose}>
-                  Done
+                <button className="primary" disabled={!draft.panels.length && !drop.size} onClick={() => (onAdd(draft.panels, [...drop]), onDiscard(), onClose())}>
+                  Approve
                 </button>
-                <button onClick={() => setDone(null)}>Ask again</button>
+                <button onClick={onDiscard}>Change the request</button>
+                <button onClick={() => (onDiscard(), onClose())}>Reject</button>
               </div>
             </>
           ) : (
             <>
+              <label className="pb-field">
+                <span>Agent</span>
+                <select value={pick} onChange={(e) => setPick(e.target.value)}>
+                  {library.length > 0 && (
+                    <optgroup label="My agents">
+                      {library.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.look.name} · {lookTitle(s.look)}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  <optgroup label="Agents">
+                    {ROLES.filter((r) => r.role !== 'custom').map((r) => (
+                      <option key={r.role} value={r.role}>
+                        {r.defaultName} · {r.title}
+                      </option>
+                    ))}
+                  </optgroup>
+                </select>
+              </label>
               <label className="pb-field">
                 <span>Table</span>
                 <select value={table} onChange={(e) => { setTable(e.target.value); onPick(e.target.value) }}>
@@ -525,14 +650,14 @@ function AskAi({ datasets, onPick, onClose, onAdd, goData }: { datasets: Dataset
                 </select>
               </label>
               <label className="pb-field">
-                <span>What should the dashboard show?</span>
-                <textarea rows={4} value={request} onChange={(e) => setRequest(e.target.value)} placeholder="For example: age, HbA1c and readmission by sex and smoking. Leave empty for an overview." />
+                <span>What should the dashboard show or change?</span>
+                <textarea autoFocus rows={4} value={request} onChange={(e) => setRequest(e.target.value)} placeholder="For example: add HbA1c by age group, or remove the smoking panels. Leave empty for an overview." />
               </label>
-              <p className="muted small">The AI model gets your request, column names, types and summary statistics. Raw rows are never sent. Strict privacy mode allows local models only.</p>
+              <p className="muted small">The agent gets your request, the titles of the current panels, column names, types and summary statistics. Raw rows are never sent. Strict privacy mode allows local models only.</p>
               {error && <p className="pb-warn">{error}</p>}
               <div className="row">
-                <button className="primary" disabled={busy || !table} onClick={run}>
-                  {busy ? 'Thinking…' : 'Build panels'}
+                <button className="primary" disabled={busy || !table} onClick={() => onRun(table, request, who)}>
+                  Propose changes
                 </button>
                 <button onClick={onClose}>Cancel</button>
               </div>

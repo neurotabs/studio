@@ -27,7 +27,7 @@ export interface CatalogEntry {
   fixedModels?: string[]
 }
 
-export const CLAUDE_MODELS = ['sonnet', 'opus', 'haiku', 'claude-fable-5-2', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5']
+export const CLAUDE_MODELS = ['sonnet', 'opus', 'haiku', 'claude-fable-5-2', 'claude-opus-5-6', 'claude-sonnet-5-6', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5']
 
 const CLAUDE_LABELS: Record<string, string> = {
   sonnet: 'Sonnet (latest)',
@@ -226,8 +226,18 @@ export function mergeModels(
 }
 
 export function modelLabel(id: string): string {
-  return CLAUDE_LABELS[id] ?? id
+  if (CLAUDE_LABELS[id]) return CLAUDE_LABELS[id]
+  return prettyClaude(id) ?? id
 }
+
+/** "claude-sonnet-5-6" -> "Sonnet 5.6". Undefined when it is not a Claude id. */
+export function prettyClaude(id: string): string | undefined {
+  const m = /^claude-([a-z]+)-(\d+)(?:-(\d+))?(?:-\d{8})?(?:\[.*\])?$/i.exec(id)
+  if (!m) return undefined
+  return `${m[1][0].toUpperCase()}${m[1].slice(1)} ${m[2]}${m[3] ? '.' + m[3] : ''}`
+}
+
+export const EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max']
 
 /** The model a provider is using, or the first one switched on. */
 export function pickModel(p: Pick<ProviderConfig, 'model' | 'models'>): string | undefined {

@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { panelBody } from '@shared/dashCharts'
 import type { Panel } from '@shared/types'
 
 /** One panel's chart or table, drawn at the size its box really has (so text stays sharp when it is resized). */
-export function PanelBody({ panel, uid }: { panel: Panel; uid: string }): JSX.Element {
+function PanelBodyImpl({ panel, uid }: { panel: Panel; uid: string }): JSX.Element {
   const ref = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState<{ w: number; h: number } | null>(null)
   const [still, setStill] = useState(false)
@@ -27,6 +27,9 @@ export function PanelBody({ panel, uid }: { panel: Panel; uid: string }): JSX.El
   const html = useMemo(() => (size && size.w > 40 && size.h > 30 ? panelBody(panel, size.w, size.h, uid) : ''), [panel, size, uid])
   return <div ref={ref} className={`pbody ${still ? 'still' : ''}`} dangerouslySetInnerHTML={{ __html: html }} />
 }
+
+/** Panels that did not change are not drawn again when something else on the page changes. */
+export const PanelBody = memo(PanelBodyImpl)
 
 /** Hover tooltips for every chart inside root (the exported page does the same with a small script). */
 export function useChartTips(root: React.RefObject<HTMLElement>): void {

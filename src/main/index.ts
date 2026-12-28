@@ -7,9 +7,10 @@ import type { AgentEvent, AgentScope, Cell, ConnectorConfig, ConnectorId, Connec
 import { audit, auditFolder, readAudit } from './audit'
 import { kernel } from './kernel'
 import { cancelRun, runAgent } from './orchestrator'
-import { cancelProject, decideProposal, runProject } from './agentRunner'
-import { attachFiles, deleteProject, getProject, listProjects, prepareProject, saveProject, sheetsOf, undoProposal } from './agentProjects'
-import { agentById, MAIN_AGENT, type AgentProject, type ProjectEvent, type Proposal } from '../shared/agents'
+import { cancelProject, decideProposal, runProject, type GoalRun } from './agentRunner'
+import { deleteSavedAgent, libraryUsage, listLibrary, saveToLibrary } from './agentLibrary'
+import { attachFiles, attachFolder, scanFolder, deleteProject, getProject, listProjects, prepareProject, saveProject, searchProjects, sheetsOf, undoProposal } from './agentProjects'
+import { agentById, MAIN_AGENT, type SavedAgent, type AgentProject, type ProjectEvent, type Proposal } from '../shared/agents'
 import { connectorInfo, installConnector, saveConnector } from './connectors'
 import { checkDevice, installPackages } from './setup'
 import { computePanel, deleteDashboard, getDashboard, listDashboards, refreshDashboard, saveDashboard, suggestPanels } from './dashboards'
@@ -18,7 +19,7 @@ import { dashboardHtml } from '../shared/dashPage'
 import { deleteSession, getSession, listSessions, patchSession, saveSession, searchSessions } from './sessions'
 import { testProvider } from './providers/clients'
 import { detectProviders, envKeyFor, listModels } from './providers/detect'
-import { connect, probe, refreshModels, selectModel, setAllModels, setModelEnabled, updateKey } from './providers/manage'
+import { autoDetectModels, connect, probe, refreshModels, selectModel, setAllModels, setModelEnabled, updateKey } from './providers/manage'
 import { getKey, hasKey, loadSettings, saveSettings, setKey, updateSettings } from './store'
 
 let win: BrowserWindow | null = null
@@ -97,6 +98,10 @@ ipcMain.handle('providers:connect', async (_e, req: ConnectRequest) => withKeyFl
 ipcMain.handle('providers:select', (_e, id: string, model: string) => withKeyFlag(selectModel(id, model)))
 ipcMain.handle('providers:setModel', (_e, id: string, model: string, enabled: boolean) => withKeyFlag(setModelEnabled(id, model, enabled)))
 ipcMain.handle('providers:setAllModels', (_e, id: string, enabled: boolean) => withKeyFlag(setAllModels(id, enabled)))
+ipcMain.handle('providers:detectAll', async () => {
+  const r = await autoDetectModels()
+  return { ...r, settings: withKeyFlag(loadSettings()) }
+})
 ipcMain.handle('providers:refreshModels', async (_e, id: string) => withKeyFlag(await refreshModels(id)))
 ipcMain.handle('providers:updateKey', async (_e, id: string, key: string) => withKeyFlag(await updateKey(id, key)))
 ipcMain.handle('providers:save', (_e, cfg: ProviderConfig, key?: string | null) => {
@@ -224,6 +229,11 @@ ipcMain.handle('agent:cancel', (_e, sessionId: string) => cancelRun(sessionId))
 
 // ---------------- agent projects
 ipcMain.handle('agents:list', () => listProjects())
+ipcMain.handle('agents:library', () => listLibrary())
+ipcMain.handle('agents:librarySave', (_e, a: SavedAgent) => saveToLibrary(a))
+ipcMain.handle('agents:libraryUsage', (_e, id: string) => libraryUsage(String(id)))
+ipcMain.handle('agents:libraryRemove', (_e, id: string) => deleteSavedAgent(String(id), (pid) => cancelProject(pid)))
+ipcMain.handle('agents:search', (_e, q: string) => searchProjects(String(q ?? '')))
 ipcMain.handle('agents:get', (_e, id: string) => getProject(id))
 ipcMain.handle('agents:save', (_e, p: AgentProject) => saveProject(p))
 ipcMain.handle('agents:delete', (_e, id: string) => {
@@ -243,14 +253,21 @@ ipcMain.handle('agents:pickFiles', async () => {
   return out
 })
 ipcMain.handle('agents:attach', (_e, picks: { path: string; sheets?: string[] }[]) => attachFiles(picks))
-ipcMain.handle('agents:prepare', (_e, files: AgentProject['files']) => prepareProject({ files }))
-ipcMain.handle('agents:run', async (e, project: AgentProject, message: string, phase: 'plan' | 'run', agentId?: string) => {
+ipcMain.handle('agents:prepare', (_e, p: Pick<AgentProject, 'id' | 'files' | 'folders'>) => prepareProject(p))
+ipcMain.handle('agents:pickFolder', async () => {
+  const r = await dialog.showOpenDialog(win!, { title: 'Add a folder to this project', properties: ['openDirectory'] })
+  if (r.canceled || !r.filePaths[0]) return null
+  return { path: r.filePaths[0], count: scanFolder(r.filePaths[0]).length }
+})
+ipcMain.handle('agents:attachFolder', (_e, path: string, access: 'read' | 'write') => attachFolder(String(path), access === 'write' ? 'write' : 'read'))
+ipcMain.handle('agents:scanFolder', (_e, path: string) => scanFolder(String(path)))
+ipcMain.handle('agents:run', async (e, project: AgentProject, message: string, phase: 'plan' | 'run', agentId?: string, goalRun?: GoalRun) => {
   const emit = (event: ProjectEvent): void => {
     if (!e.sender.isDestroyed()) e.sender.send('agents:event', { projectId: project.id, event })
   }
   // Each agent keeps its own conversation with the AI; the first agent keeps the project's id.
   const agent = agentById(project, agentId)
-  await runProject({ id: project.id, files: project.files, look: agent.look, autonomy: agent.autonomy }, message, phase, { emit }, agent.id === MAIN_AGENT ? project.id : `${project.id}-${agent.id}`)
+  await runProject({ id: project.id, files: project.files, folders: project.folders, look: agent.look, autonomy: agent.autonomy, agentId: agent.id, memory: project.memory }, message, phase, { emit }, agent.id === MAIN_AGENT ? project.id : `${project.id}-${agent.id}`, goalRun)
 })
 ipcMain.handle('agents:cancel', (_e, id: string) => cancelProject(id))
 ipcMain.handle('agents:decide', (_e, proposalId: string, approve: boolean) => decideProposal(proposalId, approve))
@@ -281,7 +298,7 @@ ipcMain.handle('dash:delete', (_e, id: string) => {
 })
 ipcMain.handle('dash:panel', (_e, type: PanelType, spec: PanelSpec) => computePanel(type, spec))
 ipcMain.handle('dash:refresh', (_e, d: Dashboard) => refreshDashboard(d))
-ipcMain.handle('dash:suggest', (_e, table: string, request: string) => suggestPanels(table, request))
+ipcMain.handle('dash:suggest', (_e, table: string, request: string, agent?: { role: string; name: string }, existing?: string[]) => suggestPanels(table, request, agent, existing))
 ipcMain.handle('dash:export', async (_e, d: Dashboard, format: DashFormat) => {
   const label = { html: 'Web page', pdf: 'PDF document', png: 'PNG image' }[format]
   const base = (d.title || 'dashboard').replace(/[^\w.-]+/g, '_').slice(0, 60) || 'dashboard'
@@ -362,6 +379,8 @@ if (process.platform === 'win32') app.setAppUserModelId('com.neurotabs.studio')
 
 app.whenReady().then(() => {
   createWindow()
+  // Find new models by itself (local servers, and cloud ones the user connected) a moment after start.
+  setTimeout(() => autoDetectModels().catch(() => {}), 4000)
   app.on('activate', () => BrowserWindow.getAllWindows().length === 0 && createWindow())
 })
 app.on('window-all-closed', () => {

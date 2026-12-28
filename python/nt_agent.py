@@ -115,6 +115,29 @@ def _sheet_facts(path: str, sheet: str | None, df: pd.DataFrame) -> tuple[bool, 
         return False, len(df), notes
 
 
+_FACTS: dict = {}
+
+
+def _facts(path: str, sheet, df: pd.DataFrame) -> tuple[list[str], bool, int, list[str]]:
+    """Risky parts, header check, used rows and notes for a file. Reading a workbook is slow, so it is remembered until the file changes."""
+    try:
+        st = os.stat(path)
+        key = (path, sheet, st.st_mtime_ns, st.st_size, len(df), len(df.columns))
+    except OSError:
+        key = None
+    if key is not None and key in _FACTS:
+        return _FACTS[key]
+    kind = _kind(path)
+    risky = _risky(path)
+    header_ok, used, notes = (True, len(df), [])
+    if kind == "xlsx":
+        header_ok, used, notes = _sheet_facts(path, sheet, df)
+    res = (risky, header_ok, used, notes)
+    if key is not None:
+        _FACTS[key] = res
+    return res
+
+
 def info() -> list[dict]:
     out = []
     for name, meta in PROJECT["tables"].items():
@@ -126,10 +149,7 @@ def info() -> list[dict]:
         if not isinstance(df, pd.DataFrame):
             continue
         kind = _kind(path)
-        risky = _risky(path)
-        header_ok, used, notes = (True, len(df), [])
-        if kind == "xlsx":
-            header_ok, used, notes = _sheet_facts(path, meta.get("sheet"), df)
+        risky, header_ok, used, notes = _facts(path, meta.get("sheet"), df)
         out.append({
             "table": name, "file": path, "sheet": meta.get("sheet"), "kind": kind, "rows": int(len(df)),
             "letters": [{"col": _letter(i), "name": str(c)} for i, c in enumerate(df.columns)],
@@ -364,6 +384,8 @@ def _plan_target(df: pd.DataFrame, meta: dict, ops_have_formulas: bool) -> tuple
     path = meta["path"]
     kind = _kind(path)
     risky = _risky(path)
+    if meta.get("readonly"):
+        return True, "this file is in a read-only folder, so the result is saved as a copy in the project's output folder"
     if kind == "csv" and ops_have_formulas:
         return True, "a CSV file cannot hold formulas, so the result is saved as an Excel copy"
     if kind == "other":
@@ -639,8 +661,11 @@ def discard(ids: list[str]) -> None:
         STAGED.pop(i, None)
 
 
-def _copy_path(original: str) -> str:
+def _copy_path(original: str, to_dir: str | None = None) -> str:
     base, _ext = os.path.splitext(original)
+    if to_dir:
+        os.makedirs(to_dir, exist_ok=True)
+        base = os.path.join(to_dir, os.path.basename(base))
     path = f"{base} (agent copy).xlsx"
     i = 1
     while os.path.exists(path):
@@ -688,7 +713,7 @@ def apply(pid: str, snapshot_dir: str | None) -> dict:
         raise ValueError("The file is not there any more: " + src)
     snapshot = None
     if p["asCopy"]:
-        target = _copy_path(src)
+        target = _copy_path(src, PROJECT.get("outDir") if PROJECT["tables"].get(p["table"], {}).get("readonly") else None)
     else:
         target = src
         if snapshot_dir:

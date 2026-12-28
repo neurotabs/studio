@@ -6,11 +6,11 @@ import { HistoryList } from './components/HistoryList'
 import { Preloader } from './components/Preloader'
 import { PrivacyStatement } from './components/PrivacyStatement'
 import logo from './assets/logo.png'
-import { IBot, IChat, IChevron, IFolder, IGear, IGrid, IPlus, ISpark, ITable, IUser } from './components/Icons'
+import { IBot, IChat, IChevron, IClose, IFolder, IGear, IGrid, IPlus, ISearch, ISpark, ITable, IUser } from './components/Icons'
 import { AgentAvatar } from './components/AgentAvatar'
 import { useAgents } from './agentState'
 import { AgentsView } from './views/Agents'
-import { roleInfo } from '@shared/agents'
+import { lookTitle, roleInfo } from '@shared/agents'
 import { applyAppearance } from './appearance'
 import { OpenDataMenu } from './components/OpenDataMenu'
 import { CloseButton } from './components/CloseButton'
@@ -291,6 +291,7 @@ export default function App(): JSX.Element {
   }
 
   const openData = async (sample = false): Promise<void> => {
+    if (sample) setLoadingData('Loading the demo cohort…')
     try {
       const loaded = sample ? [await api.loadSample()] : await api.openData()
       if (!loaded.length) return
@@ -303,6 +304,8 @@ export default function App(): JSX.Element {
       )
     } catch (e) {
       notify(`Could not load: ${errText(e)}`)
+    } finally {
+      if (sample) setLoadingData(null)
     }
   }
 
@@ -351,6 +354,16 @@ export default function App(): JSX.Element {
       setLoadingData(null)
     }
   }
+
+  // Search agent projects (names, agents, files and the conversation), debounced like the chat history.
+  const [agQuery, setAgQuery] = useState('')
+  const [agHits, setAgHits] = useState<Set<string> | null>(null)
+  useEffect(() => {
+    if (!agQuery.trim()) return setAgHits(null)
+    const t = window.setTimeout(() => api.searchAgentProjects(agQuery).then((ids) => setAgHits(new Set(ids))), 180)
+    return () => window.clearTimeout(t)
+  }, [agQuery, ag.metas])
+  const agVisible = agHits ? ag.metas.filter((m) => agHits.has(m.id)) : ag.metas
 
   const setDsMode = (on: boolean, id = currentId): void => updateSession(id, (s) => ({ ...s, mode: on ? 'ds' : undefined }))
 
@@ -490,9 +503,21 @@ export default function App(): JSX.Element {
               <IPlus size={15} /> New agent project
             </button>
             <div className="side-title ag-side-title">Agent projects</div>
+            {ag.metas.length > 0 && (
+              <label className="hist-search ag-search">
+                <ISearch size={13} />
+                <input placeholder="Search projects" value={agQuery} onChange={(e) => setAgQuery(e.target.value)} onKeyDown={(e) => e.key === 'Escape' && setAgQuery('')} />
+                {agQuery && (
+                  <button className="hist-clear" onClick={() => setAgQuery('')} title="Clear">
+                    <IClose size={11} />
+                  </button>
+                )}
+              </label>
+            )}
             <div className="ag-projects">
               {ag.metas.length === 0 && <div className="side-empty">No projects yet. Choose an agent to start one.</div>}
-              {ag.metas.map((m) => (
+              {agHits && agVisible.length === 0 && <div className="side-empty">No project matches "{agQuery}".</div>}
+              {agVisible.map((m) => (
                 <button
                   key={m.id}
                   className={`ag-proj-item ${ag.currentId === m.id && !ag.picking && view === 'analyst' ? 'on' : ''}`}
@@ -500,13 +525,13 @@ export default function App(): JSX.Element {
                     setView('analyst')
                     ag.open(m.id)
                   }}
-                  title={`${m.name}\n${roleInfo(m.look.role).title}`}
+                  title={`${m.name}\n${lookTitle(m.look)}`}
                 >
-                  <AgentAvatar role={m.look.role} color={m.look.color} size={28} state={ag.runningIds.has(m.id) ? 'working' : 'idle'} />
+                  <AgentAvatar role={m.look.role} color={m.look.color} avatar={m.look.avatar} size={28} state={ag.runningIds.has(m.id) ? 'working' : 'idle'} />
                   <span className="ag-proj-text">
                     <span className="ag-proj-name">{m.name}</span>
                     <span className="ag-proj-sub">
-                      {m.look.name} · {roleInfo(m.look.role).title}
+                      {m.look.name} · {lookTitle(m.look)}
                     </span>
                   </span>
                   {ag.runningIds.has(m.id) && <span className="pulse-dot" />}

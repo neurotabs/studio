@@ -1,4 +1,4 @@
-import type { AgentProject, AgentProjectMeta, ProjectEvent, ProjectFile, ProjectInfo, Proposal } from '@shared/agents'
+import type { AgentModel, AgentProject, AgentProjectMeta, Goal, ProjectFolder, SavedAgent, ProjectEvent, ProjectFile, ProjectInfo, Proposal } from '@shared/agents'
 import type {
   AgentScope, AuditEntry, FolderInfo, FolderLoadResult, Session, SessionEvent, SessionMeta, Cell, DatasetProfile, DetectedProvider, ExecResult,
   Dashboard, DashboardMeta, DashFormat, DashSuggestResult, PanelData, PanelSpec, PanelType,
@@ -18,6 +18,7 @@ export interface Api {
   setModelEnabled(id: string, model: string, enabled: boolean): Promise<Settings>
   setAllModels(id: string, enabled: boolean): Promise<Settings>
   refreshModels(id: string): Promise<Settings>
+  detectModels(): Promise<{ found: number; failed: string[]; skipped: string[]; settings: Settings }>
   updateKey(id: string, key: string): Promise<Settings>
   listModels(id: string): Promise<string[]>
   checkDevice(): Promise<SetupReport>
@@ -42,14 +43,22 @@ export interface Api {
   setTextZoom(factor: number): void
   closeData(target: { names?: string[]; folder?: string }): Promise<string[]>
   folders(): Promise<FolderInfo[]>
+  agentLibrary(): Promise<SavedAgent[]>
+  saveAgentToLibrary(a: SavedAgent): Promise<SavedAgent[]>
+  removeAgentFromLibrary(id: string): Promise<{ library: SavedAgent[]; deleted: string[]; changed: string[] }>
+  agentLibraryUsage(id: string): Promise<{ delete: { id: string; name: string }[]; detach: { id: string; name: string }[] }>
   listAgentProjects(): Promise<AgentProjectMeta[]>
+  searchAgentProjects(q: string): Promise<string[]>
   getAgentProject(id: string): Promise<AgentProject | null>
   saveAgentProject(p: AgentProject): Promise<void>
   deleteAgentProject(id: string): Promise<AgentProjectMeta[]>
   pickAgentFiles(): Promise<{ path: string; sheets: string[] }[]>
   attachAgentFiles(picks: { path: string; sheets?: string[] }[]): Promise<ProjectFile[]>
-  prepareAgentProject(files: ProjectFile[]): Promise<ProjectInfo>
-  runAgentProject(project: AgentProject, message: string, phase: 'plan' | 'run', agentId?: string): Promise<void>
+  prepareAgentProject(p: { id: string; files: ProjectFile[]; folders?: ProjectFolder[] }): Promise<ProjectInfo>
+  pickAgentFolder(): Promise<{ path: string; count: number } | null>
+  attachAgentFolder(path: string, access: 'read' | 'write'): Promise<ProjectFile[]>
+  scanAgentFolder(path: string): Promise<string[]>
+  runAgentProject(project: AgentProject, message: string, phase: 'plan' | 'run', agentId?: string, goalRun?: { goal: Goal; phase: 'plan' | 'step' }): Promise<void>
   cancelAgentProject(id: string): Promise<void>
   decideProposal(proposalId: string, approve: boolean): Promise<void>
   undoProposal(projectId: string, p: Proposal): Promise<Proposal>
@@ -66,7 +75,7 @@ export interface Api {
   deleteDashboard(id: string): Promise<DashboardMeta[]>
   computePanel(type: PanelType, spec: PanelSpec): Promise<{ data: PanelData; title: string; subtitle: string }>
   refreshDashboard(d: Dashboard): Promise<{ dashboard: Dashboard; refreshed: number; failed: string[] }>
-  suggestPanels(table: string, request: string): Promise<DashSuggestResult>
+  suggestPanels(table: string, request: string, agent?: { role: string; name: string; model?: AgentModel }, existing?: string[]): Promise<DashSuggestResult>
   exportDashboard(d: Dashboard, format: DashFormat): Promise<string | null>
   revealFile(path: string): Promise<void>
   readAudit(): Promise<AuditEntry[]>

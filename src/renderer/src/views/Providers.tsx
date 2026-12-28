@@ -3,7 +3,7 @@ import { CATALOG, catalogFor, effectiveLocality, type CatalogEntry } from '@shar
 import type { DetectedProvider, ProviderConfig, Settings } from '@shared/types'
 import { api, errText } from '../api'
 import { ConnectDialog } from '../components/ConnectDialog'
-import { IPlus } from '../components/Icons'
+import { IPlus, IRefresh } from '../components/Icons'
 import { ProviderIcon } from '../components/ProviderIcon'
 import { ProviderTabs, type ProviderPage } from '../components/ProviderTabs'
 import { RowMenu } from '../components/RowMenu'
@@ -61,6 +61,23 @@ export function Providers({ settings, setSettings, go, notify }: Props): JSX.Ele
     }
   }
 
+  const [detecting, setDetecting] = useState(false)
+  const detectAll = async (): Promise<void> => {
+    setDetecting(true)
+    try {
+      const r = await api.detectModels()
+      setSettings(r.settings)
+      const bits = [r.found ? `Found ${r.found} new model${r.found === 1 ? '' : 's'}.` : 'No new models found.']
+      if (r.failed.length) bits.push(`Could not reach: ${r.failed.join(', ')}.`)
+      if (r.skipped.length) bits.push(`Skipped (Strict mode, cloud): ${r.skipped.join(', ')}.`)
+      notify(bits.join(' '))
+    } catch (e) {
+      notify(errText(e))
+    } finally {
+      setDetecting(false)
+    }
+  }
+
   const test = (p: ProviderConfig): Promise<void> => {
     if (settings.privacyMode === 'strict' && effectiveLocality(p, p.model) === 'cloud') {
       notify('Strict privacy mode: cloud models are not contacted. Change the mode in Privacy to test this one.')
@@ -76,8 +93,15 @@ export function Providers({ settings, setSettings, go, notify }: Props): JSX.Ele
   return (
     <div className="page pv-page">
       <ProviderTabs current="providers" go={go} />
-      <h1 className="pv-title">Providers</h1>
-      <p className="muted">Connect and manage model providers</p>
+      <div className="pv-titlebar">
+        <div>
+          <h1 className="pv-title">Providers</h1>
+          <p className="muted">Connect and manage model providers</p>
+        </div>
+        <button className="btn" disabled={detecting || connected.length === 0} onClick={detectAll} title="Ask every connected provider for its current models, so new ones appear without an app update">
+          <span className={detecting ? 'spin' : ''} style={{ display: 'inline-grid' }}><IRefresh size={13} /></span> {detecting ? 'Detecting…' : 'Detect models'}
+        </button>
+      </div>
 
       <h2>Connected providers</h2>
       <div className="pv-card">

@@ -166,6 +166,37 @@ export function selectModel(providerId: string, model: string): Settings {
   return saveSettings(s)
 }
 
+/** A model the provider reported while answering that the list did not have yet: add it (switched off) so new versions appear without an app update. */
+export function learnModel(providerId: string, model: string): void {
+  const s = loadSettings()
+  const p = s.providers.find((x) => x.id === providerId)
+  if (!p || !model || (p.models ?? []).some((m) => m.id === model)) return
+  p.models = [...(p.models ?? []), { id: model, enabled: false }]
+  saveSettings(s)
+}
+
+/** Refresh every provider's model list (new models appear without an app update). Quiet: errors are ignored. */
+export async function autoDetectModels(): Promise<{ found: number; failed: string[]; skipped: string[] }> {
+  const s = loadSettings()
+  let found = 0
+  const failed: string[] = []
+  const skipped: string[] = []
+  for (const p of s.providers) {
+    if (s.privacyMode === 'strict' && p.locality === 'cloud') {
+      skipped.push(p.name)
+      continue
+    }
+    const before = new Set((p.models ?? []).map((m) => m.id))
+    try {
+      const next = await refreshModels(p.id)
+      found += (next.providers.find((x) => x.id === p.id)?.models ?? []).filter((m) => !before.has(m.id)).length
+    } catch {
+      failed.push(p.name)
+    }
+  }
+  return { found, failed, skipped }
+}
+
 /** Show or hide one model in the model picker. The model in use cannot be hidden. */
 export function setModelEnabled(providerId: string, model: string, enabled: boolean): Settings {
   const s = loadSettings()

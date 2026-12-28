@@ -131,7 +131,7 @@ class Kernel {
   }
 
   // ---- project agents (python/nt_agent.py)
-  async agentSetup(tables: Record<string, { path: string; sheet?: string | null }>, outDir: string | null): Promise<void> {
+  async agentSetup(tables: Record<string, { path: string; sheet?: string | null; readonly?: boolean }>, outDir: string | null): Promise<void> {
     await this.request({ cmd: 'agent_setup', tables, outDir })
   }
 

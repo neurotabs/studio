@@ -1,19 +1,32 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import {
   AGENT_COLORS, AUTONOMY_LABEL, agentById, agentsOf, MAIN_AGENT, patchAgent, ROLES, roleInfo, TONE_LABEL,
-  type AgentLook, type AgentProject, type AgentRole, type ProjectAgent, type Autonomy, type ProjectFile, type Proposal, type Tone
+  type AgentLook, type Goal, type AgentProject, type SavedAgent, type AgentRole, type ProjectAgent, type Autonomy, type ProjectFile, type ProjectFolder, type Proposal, type Tone,
+  lookTitle
 } from '@shared/agents'
 import type { Settings } from '@shared/types'
 import { api, errText } from '../api'
 import type { AgentsApi } from '../agentState'
-import { AgentAvatar, type AvatarState } from '../components/AgentAvatar'
-import { IArrowUp, ICheck, IChevron, IClose, IEdit, IFile, IFolder, IGear, IPlus, IShield, IStop, ITable, ITrash } from '../components/Icons'
+import { AgentAvatar, AVATAR_CHOICES, type AvatarState } from '../components/AgentAvatar'
+import { IArrowUp, ICheck, IChevron, IClose, IEdit, IFile, IFolder, IGear, IPlus, IRefresh, IShield, IStop, ITable, ITrash } from '../components/Icons'
+import { Diff, Formula } from '../components/Formula'
 import { Markdown } from '../components/Markdown'
-import { ModelPicker } from '../components/ModelPicker'
+import { AgentModelPicker } from '../components/AgentModelPicker'
 import { ReceiptChip } from '../components/ReceiptChip'
 import { StepCard } from '../components/StepCard'
 
 const baseName = (p: string): string => p.split(/[\\/]/).pop() || p
+/** A long file name cut in the middle so the ending (the type) stays visible. */
+const shortName = (n: string, max = 28): string => {
+  if (n.length <= max) return n
+  const dot = n.lastIndexOf('.')
+  const ext = dot > 0 && n.length - dot <= 6 ? n.slice(dot) : ''
+  return `${n.slice(0, max - ext.length - 1)}…${ext}`
+}
+
+type Mentionable = { kind: 'agent' | 'file'; token: string; label: string; sub: string; ai?: string; agent?: ProjectAgent }
+const order: Record<Mentionable['kind'], number> = { agent: 0, file: 1 }
 
 interface Props {
   ag: AgentsApi
@@ -36,7 +49,10 @@ export function AgentsView(p: Props): JSX.Element {
 
 function Picker(p: Props): JSX.Element {
   const [role, setRole] = useState<AgentRole | null>(null)
-  if (role) return <Setup {...p} role={role} back={() => setRole(null)} />
+  const [saved, setSaved] = useState<SavedAgent | null>(null)
+  const [chooser, setChooser] = useState(false)
+  if (chooser && !role) return <SavedChooser library={p.ag.library} back={() => setChooser(false)} remove={p.ag.removeFromLibrary} usage={p.ag.libraryUsage} reuse={(s) => (setSaved(s), setRole(s.look.role))} build={() => (setSaved(null), setRole('custom'))} />
+  if (role) return <Setup {...p} role={role} saved={saved} back={() => (setRole(null), setSaved(null))} />
   return (
     <div className="page ag-page">
       <div className="page-head">
@@ -54,7 +70,7 @@ function Picker(p: Props): JSX.Element {
       </div>
       <div className="ag-grid">
         {ROLES.map((r, i) => (
-          <button key={r.role} className="ag-card" style={{ animationDelay: `${40 + i * 40}ms`, ['--ag' as string]: AGENT_COLORS[r.color].main, ['--ag-soft' as string]: AGENT_COLORS[r.color].soft }} onClick={() => setRole(r.role)}>
+          <button key={r.role} className="ag-card" style={{ animationDelay: `${40 + i * 40}ms`, ['--ag' as string]: AGENT_COLORS[r.color].main, ['--ag-soft' as string]: AGENT_COLORS[r.color].soft }} onClick={() => (r.role === 'custom' && p.ag.library.length ? setChooser(true) : setRole(r.role))}>
             <div className="ag-card-top">
               <AgentAvatar role={r.role} color={r.color} size={58} />
               <div>
@@ -71,6 +87,7 @@ function Picker(p: Props): JSX.Element {
             <div className="ag-card-limits">{r.limits}</div>
             <div className="ag-card-foot">
               <span className="ag-chip">{AUTONOMY_LABEL[r.autonomy].label}</span>
+              {r.role === 'custom' && p.ag.library.length > 0 && <span className="ag-chip ag-chip-saved">{p.ag.library.length} saved</span>}
             </div>
           </button>
         ))}
@@ -80,6 +97,372 @@ function Picker(p: Props): JSX.Element {
       </p>
     </div>
   )
+}
+
+const GOAL_LABEL: Record<Goal['status'], string> = { draft: 'Needs a plan', planned: 'Plan ready', active: 'On track', blocked: 'Waiting for you', done: 'Done' }
+
+/** Goals the agent works on across sessions, and what it remembers. */
+function GoalsMemory({ project, ag, agents, close, busy }: { project: AgentProject; ag: AgentsApi; agents: ProjectAgent[]; close: () => void; busy: boolean }): JSX.Element {
+  const notes = project.memory ?? []
+  const proposed = notes.filter((n) => n.status === 'proposed')
+  const kept = notes.filter((n) => n.status === 'kept')
+  const goals = project.goals ?? []
+  const [tab, setTab] = useState<'goals' | 'memory'>(proposed.length ? 'memory' : 'goals')
+  const [form, setForm] = useState<{ outcome: string; doneWhen: string; constraints: string; deadline: string } | null>(null)
+  const [adding, setAdding] = useState(false)
+  const [note, setNote] = useState('')
+  const [kind, setKind] = useState<'fact' | 'playbook'>('fact')
+  const [title, setTitle] = useState('')
+  const nameOf = (id: string): string => {
+    const a = agents.find((x) => x.id === id)
+    return a ? a.look.name.trim() || roleInfo(a.look.role).defaultName : 'Agent'
+  }
+  const colorOf = (id: string): string => (AGENT_COLORS[agents.find((x) => x.id === id)?.look.color ?? 'blue'] ?? AGENT_COLORS.blue).main
+  const addGoal = (): void => {
+    if (!form?.outcome.trim()) return
+    ag.addGoal({ outcome: form.outcome.trim(), doneWhen: form.doneWhen.split('\n').map((x) => x.trim()).filter(Boolean).slice(0, 8), constraints: form.constraints.trim(), deadline: form.deadline || undefined })
+    setForm(null)
+  }
+  return (
+    <div className="modal-back" onMouseDown={(e) => e.target === e.currentTarget && close()}>
+      <div className="modal gm">
+        <div className="gm-head">
+          <div>
+            <div className="modal-title">Goals and memory</div>
+            <div className="muted small">Work that continues across sessions, and what your agents remember.</div>
+          </div>
+          <button className="icon-btn" onClick={close} aria-label="Close">
+            <IClose size={16} />
+          </button>
+        </div>
+        <div className="gm-tabs" role="tablist">
+          <button role="tab" aria-selected={tab === 'goals'} className={tab === 'goals' ? 'on' : ''} onClick={() => setTab('goals')}>
+            Goals {goals.length > 0 && <span className="gm-count">{goals.length}</span>}
+          </button>
+          <button role="tab" aria-selected={tab === 'memory'} className={tab === 'memory' ? 'on' : ''} onClick={() => setTab('memory')}>
+            Memory {proposed.length > 0 ? <span className="gm-count hot">{proposed.length} to review</span> : kept.length > 0 ? <span className="gm-count">{kept.length}</span> : null}
+          </button>
+        </div>
+        <div className="gm-body" key={tab}>
+          {tab === 'goals' && (
+            <>
+              <p className="gm-intro">Give an agent a goal. It plans first, you approve each step with Continue, and it only calls the goal done when its checks pass. Changes to files still wait for your approval.</p>
+              {goals.length === 0 && !form && (
+                <div className="gm-empty">
+                  <div className="gm-empty-title">No goals yet</div>
+                  <div className="muted small">For example: “Get cohort.xlsx ready for modelling”, with checks such as “no duplicate rows”.</div>
+                </div>
+              )}
+              {goals.map((g) => {
+                const done = g.steps.filter((s) => s.done).length
+                const pct = g.steps.length ? Math.round((done / g.steps.length) * 100) : 0
+                return (
+                  <div key={g.id} className={`gm-goal ${g.status}`}>
+                    <div className="gm-goal-top">
+                      <span className="gm-dot" style={{ background: colorOf(g.agentId) }} title={nameOf(g.agentId)} />
+                      <div className="gm-goal-title">{g.outcome}</div>
+                      <span className={`gm-pill ${g.status}`}>{GOAL_LABEL[g.status]}</span>
+                    </div>
+                    <div className="gm-progress" aria-label={`${pct}% done`}>
+                      <i style={{ width: `${g.status === 'done' ? 100 : pct}%` }} />
+                    </div>
+                    <div className="gm-meta">
+                      {nameOf(g.agentId)} · {g.steps.length ? `${done} of ${g.steps.length} steps` : 'no plan yet'} · run {g.runs} of {g.maxRuns}
+                      {g.deadline ? ` · by ${g.deadline}` : ''}
+                    </div>
+                    {g.status === 'blocked' && g.question && (
+                      <div className="gm-ask">
+                        <b>{nameOf(g.agentId)} asks:</b> {g.question}
+                        <div className="muted small">Answer in the chat, then press Continue.</div>
+                      </div>
+                    )}
+                    {(g.steps.length > 0 || g.doneWhen.length > 0) && (
+                      <details className="gm-details" open={g.status !== 'done'}>
+                        <summary>Steps and checks</summary>
+                        {g.steps.length > 0 && (
+                          <ul className="gm-steps">
+                            {g.steps.map((st, i) => (
+                              <li key={i} className={st.done ? 'done' : ''}>
+                                <label>
+                                  <input type="checkbox" checked={st.done} onChange={(e) => ag.patchGoal(g.id, (x) => ({ ...x, steps: x.steps.map((y, j) => (j === i ? { ...y, done: e.target.checked } : y)) }))} />
+                                  <span>{st.text}</span>
+                                </label>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                        {g.doneWhen.length > 0 && (
+                          <>
+                            <div className="gm-sub">Done when</div>
+                            <ul className="gm-checks">
+                              {g.doneWhen.map((d, i) => {
+                                const c = g.checks.find((x) => x.text === d)
+                                return (
+                                  <li key={i} className={c ? (c.pass ? 'pass' : 'fail') : ''}>
+                                    <span className="gm-tick">{c ? (c.pass ? '✓' : '✗') : '○'}</span>
+                                    <span>
+                                      {d}
+                                      {c?.evidence ? <span className="muted small"> · {c.evidence}</span> : null}
+                                    </span>
+                                  </li>
+                                )
+                              })}
+                            </ul>
+                          </>
+                        )}
+                      </details>
+                    )}
+                    <div className="gm-actions">
+                      <button className="btn ghost sm" onClick={() => ag.patchGoal(g.id, () => null)}>
+                        <ITrash size={12} /> Remove
+                      </button>
+                      <span className="grow" />
+                      {g.status !== 'done' && (
+                        <button className="btn primary" disabled={busy || g.runs >= g.maxRuns} onClick={() => (close(), ag.runGoal(g.id))}>
+                          {g.steps.length ? 'Continue' : 'Ask for a plan'}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )
+              })}
+              {form ? (
+                <div className="gm-form">
+                  <div className="gm-form-title">New goal</div>
+                  <label>
+                    <span>Outcome</span>
+                    <input autoFocus value={form.outcome} placeholder="Get cohort.xlsx ready for modelling" maxLength={200} onChange={(e) => setForm({ ...form, outcome: e.target.value })} />
+                  </label>
+                  <label>
+                    <span>Done when <em>one check per line</em></span>
+                    <textarea rows={3} value={form.doneWhen} placeholder={'No duplicate rows\nDates are in one format'} onChange={(e) => setForm({ ...form, doneWhen: e.target.value })} />
+                  </label>
+                  <div className="gm-two">
+                    <label>
+                      <span>Constraints <em>optional</em></span>
+                      <input value={form.constraints} placeholder="Work on a copy" maxLength={300} onChange={(e) => setForm({ ...form, constraints: e.target.value })} />
+                    </label>
+                    <label>
+                      <span>Deadline <em>optional</em></span>
+                      <input type="date" value={form.deadline} onChange={(e) => setForm({ ...form, deadline: e.target.value })} />
+                    </label>
+                  </div>
+                  <div className="gm-actions">
+                    <span className="grow" />
+                    <button className="btn ghost" onClick={() => setForm(null)}>
+                      Cancel
+                    </button>
+                    <button className="btn primary" disabled={!form.outcome.trim()} onClick={addGoal}>
+                      Add goal
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <button className="gm-add" onClick={() => setForm({ outcome: '', doneWhen: '', constraints: '', deadline: '' })}>
+                  <IPlus size={14} /> New goal
+                </button>
+              )}
+            </>
+          )}
+          {tab === 'memory' && (
+            <>
+              <p className="gm-intro">Plain notes your agents keep between sessions. An agent suggests a note and nothing is used until you keep it. Memory never holds data values, IDs or secrets.</p>
+              {proposed.length > 0 && (
+                <section>
+                  <div className="gm-sec">What I learned <span className="gm-count hot">{proposed.length}</span></div>
+                  {proposed.map((n) => (
+                    <div key={n.id} className="gm-note proposed">
+                      <div className="gm-note-main">
+                        <div className="gm-note-text">
+                          {n.title && <b>{n.title}. </b>}
+                          {n.text}
+                        </div>
+                        <div className="gm-meta">
+                          {nameOf(n.agentId)} · {n.kind === 'playbook' ? 'playbook' : 'note'} · seen {n.seen}×
+                        </div>
+                      </div>
+                      <button className="btn primary sm" onClick={() => ag.patchNote(n.id, (x) => ({ ...x, status: 'kept' }))}>
+                        Keep
+                      </button>
+                      <button className="btn ghost sm" onClick={() => ag.patchNote(n.id, () => null)}>
+                        Remove
+                      </button>
+                    </div>
+                  ))}
+                </section>
+              )}
+              <section>
+                <div className="gm-sec">Kept {kept.length > 0 && <span className="gm-count">{kept.length}</span>}</div>
+                {kept.length === 0 && (
+                  <div className="gm-empty">
+                    <div className="gm-empty-title">Nothing kept yet</div>
+                    <div className="muted small">Add a note yourself, or keep what an agent suggests.</div>
+                  </div>
+                )}
+                {kept.map((n) => (
+                  <div key={n.id} className="gm-note">
+                    <div className="gm-note-main">
+                      <div className="gm-note-text">
+                        {n.title && <b>{n.title}. </b>}
+                        {n.text}
+                      </div>
+                      <div className="gm-meta">
+                        {nameOf(n.agentId)} · {n.kind === 'playbook' ? 'playbook' : 'note'} · {new Date(n.at).toLocaleDateString()}
+                      </div>
+                    </div>
+                    <button className="icon-btn" title="Delete this note" onClick={() => ag.patchNote(n.id, () => null)}>
+                      <ITrash size={13} />
+                    </button>
+                  </div>
+                ))}
+              </section>
+              {adding ? (
+                <div className="gm-form">
+                  <div className="gm-form-title">Add for {nameOf(project.activeAgent ?? 'main')}</div>
+                  <div className="gm-seg">
+                    <button className={kind === 'fact' ? 'on' : ''} onClick={() => setKind('fact')}>
+                      Note
+                    </button>
+                    <button className={kind === 'playbook' ? 'on' : ''} onClick={() => setKind('playbook')}>
+                      Playbook
+                    </button>
+                  </div>
+                  {kind === 'playbook' && <input value={title} placeholder="Title, e.g. How we clean the sample sheet" maxLength={80} onChange={(e) => setTitle(e.target.value)} />}
+                  <textarea rows={2} autoFocus value={note} maxLength={300} placeholder={kind === 'fact' ? 'Column "rev" is net revenue in THB. Never edit column A.' : 'The steps, in a sentence or two'} onChange={(e) => setNote(e.target.value)} />
+                  <div className="gm-actions">
+                    <span className="grow" />
+                    <button className="btn ghost" onClick={() => setAdding(false)}>
+                      Cancel
+                    </button>
+                    <button className="btn primary" disabled={!note.trim()} onClick={() => (ag.addNote(note, kind, title), setNote(''), setTitle(''), setAdding(false))}>
+                      Save
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <button className="gm-add" onClick={() => setAdding(true)}>
+                  <IPlus size={14} /> Add a note or playbook
+                </button>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/** Asks before a saved agent is deleted, and says which projects are affected. */
+function DeleteSavedAgent({ agent, usage, cancel, confirm }: { agent: SavedAgent; usage: (id: string) => Promise<{ delete: { id: string; name: string }[]; detach: { id: string; name: string }[] }>; cancel: () => void; confirm: () => void }): JSX.Element {
+  const [u, setU] = useState<{ delete: { id: string; name: string }[]; detach: { id: string; name: string }[] } | null>(null)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    usage(agent.id).then(setU).catch(() => setU({ delete: [], detach: [] }))
+  }, [agent.id, usage])
+  const list = (xs: { id: string; name: string }[]): string => xs.slice(0, 6).map((x) => `“${x.name}”`).join(', ') + (xs.length > 6 ? ` and ${xs.length - 6} more` : '')
+  return createPortal(
+    <div className="modal-back" onMouseDown={(e) => e.target === e.currentTarget && cancel()}>
+      <div className="modal ag-del">
+        <div className="modal-title">Delete {agent.look.name}?</div>
+        {!u ? (
+          <p className="muted">Checking where it is used…</p>
+        ) : u.delete.length === 0 && u.detach.length === 0 ? (
+          <p>No project uses this agent. It is only removed from your saved agents.</p>
+        ) : (
+          <>
+            {u.delete.length > 0 && (
+              <div className="ag-del-warn">
+                <b>
+                  {u.delete.length} project{u.delete.length > 1 ? 's' : ''} will be deleted
+                </b>
+                <div>They have only this agent: {list(u.delete)}. Their conversations, changes list and notes are removed.</div>
+              </div>
+            )}
+            {u.detach.length > 0 && (
+              <p>
+                <b>
+                  Taken out of {u.detach.length} project{u.detach.length > 1 ? 's' : ''}:
+                </b>{' '}
+                {list(u.detach)}. Those keep their other agents.
+              </p>
+            )}
+          </>
+        )}
+        <p className="muted small">Your Excel and CSV files are never deleted. This cannot be undone.</p>
+        <div className="row end">
+          <button className="btn ghost" onClick={cancel}>
+            Cancel
+          </button>
+          <button className="btn danger" disabled={!u || busy} onClick={() => (setBusy(true), confirm())}>
+            {u && u.delete.length ? `Delete agent and ${u.delete.length} project${u.delete.length > 1 ? 's' : ''}` : 'Delete agent'}
+          </button>
+        </div>
+      </div>
+    </div>,
+    document.body
+  )
+}
+
+/** Custom agents you built before: reuse one, or build a new one. */
+function SavedChooser({ library, back, remove, usage, reuse, build }: { library: SavedAgent[]; back: () => void; remove: (id: string) => Promise<void>; usage: (id: string) => Promise<{ delete: { id: string; name: string }[]; detach: { id: string; name: string }[] }>; reuse: (s: SavedAgent) => void; build: () => void }): JSX.Element {
+  const [del, setDel] = useState<SavedAgent | null>(null)
+  return (
+    <div className="page ag-page">
+      <button className="back-link" onClick={back}>
+        <span className="back-chev">
+          <IChevron size={12} />
+        </span>
+        All agents
+      </button>
+      <div className="page-head">
+        <div>
+          <h1>Your custom agents</h1>
+          <p className="muted">Agents you built or saved before. Pick one to use it in a new project, or build a new one. Changes you save to a saved agent apply in every project that uses it.</p>
+        </div>
+      </div>
+      <div className="ag-grid">
+        <button className="ag-card ag-card-new" onClick={build}>
+          <div className="ag-card-top">
+            <span className="ag-new-plus">
+              <IPlus size={22} />
+            </span>
+            <div>
+              <div className="ag-card-name">Build a new one</div>
+              <div className="ag-card-title">Custom agent</div>
+            </div>
+          </div>
+          <div className="ag-card-blurb">Describe the job and the rules in plain words.</div>
+        </button>
+        {library.map((s) => (
+          <div key={s.id} className="ag-card ag-card-lib" style={{ ['--ag' as string]: AGENT_COLORS[s.look.color]?.main, ['--ag-soft' as string]: AGENT_COLORS[s.look.color]?.soft }}>
+            <button className="ag-lib-main" onClick={() => reuse(s)}>
+              <div className="ag-card-top">
+                <AgentAvatar role={s.look.role} color={s.look.color} avatar={s.look.avatar} size={52} />
+                <div>
+                  <div className="ag-card-name">{s.look.name}</div>
+                  <div className="ag-card-title">{lookTitle(s.look)}</div>
+                </div>
+              </div>
+              <div className="ag-card-blurb">{s.look.job?.trim() || roleInfo(s.look.role).blurb}</div>
+              <div className="ag-card-foot">
+                <span className="ag-chip">{AUTONOMY_LABEL[s.autonomy].label}</span>
+              </div>
+            </button>
+            <button className="icon-btn ag-lib-del" title="Delete this saved agent" onClick={() => setDel(s)}>
+              <ITrash size={13} />
+            </button>
+          </div>
+        ))}
+      </div>
+      {del && <DeleteSavedAgent agent={del} usage={usage} cancel={() => setDel(null)} confirm={async () => { const id = del.id; setDel(null); await remove(id) }} />}
+    </div>
+  )
+}
+
+function MentionIcon({ m, size }: { m: Mentionable; size: number }): JSX.Element {
+  if (m.kind === 'agent' && m.agent) return <AgentAvatar role={m.agent.look.role} color={m.agent.look.color} avatar={m.agent.look.avatar} size={size} />
+  const Icon = IFile
+  return <span className={`ag-micon ${m.kind}`}><Icon size={Math.round(size * 0.62)} /></span>
 }
 
 function Swatches({ value, onChange }: { value: string; onChange: (c: string) => void }): JSX.Element {
@@ -105,17 +488,30 @@ function AgentForm(p: {
   return (
     <div className="ag-form">
       <div className="ag-preview">
-        <AgentAvatar role={look.role} color={look.color} size={96} state={p.state ?? 'idle'} />
+        <AgentAvatar role={look.role} color={look.color} avatar={look.avatar} size={96} state={p.state ?? 'idle'} />
         <div>
           <div className="ag-preview-name">{look.name.trim() || info.defaultName}</div>
-          <div className="ag-card-title">{info.title} · AI agent</div>
+          <div className="ag-card-title">{lookTitle(look)} · AI agent</div>
         </div>
       </div>
       <label className="fld">
         <span>Name</span>
         <input value={look.name} maxLength={30} placeholder={info.defaultName} onChange={(e) => p.setLook({ ...look, name: e.target.value })} />
-        <small className="muted">Shown in the chat and the project. Reports also say "{info.title} agent". The name is not sent to the AI.</small>
+        <small className="muted">Shown in the chat and the project. Reports also say "{lookTitle(look)} agent". The name is not sent to the AI.</small>
       </label>
+      {look.role === 'custom' && (
+        <div className="fld">
+          <span>Character</span>
+          <div className="ag-avatars" role="radiogroup" aria-label="Character">
+            {AVATAR_CHOICES.map((a) => (
+              <button key={a.id} type="button" role="radio" aria-checked={(look.avatar ?? 'robot') === a.id} className={(look.avatar ?? 'robot') === a.id ? 'on' : ''} title={a.label} onClick={() => p.setLook({ ...look, avatar: a.id })}>
+                <AgentAvatar role="custom" avatar={a.id} color={look.color} size={46} />
+                <span>{a.label}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       <div className="fld">
         <span>Colour</span>
         <Swatches value={look.color} onChange={(c) => p.setLook({ ...look, color: c })} />
@@ -133,6 +529,11 @@ function AgentForm(p: {
       </div>
       {look.role === 'custom' && (
         <>
+          <label className="fld">
+            <span>Role</span>
+            <input value={look.title ?? ''} maxLength={40} placeholder="e.g. Invoice checker, Lab assistant" onChange={(e) => p.setLook({ ...look, title: e.target.value })} />
+            <small className="muted">Any role you like. It replaces the "Custom agent" tag next to the name. It is only a label and is not sent to the AI.</small>
+          </label>
           <label className="fld">
             <span>Job description</span>
             <textarea rows={3} value={look.job ?? ''} placeholder="You check lab sample sheets for errors before I send them to the sequencer." onChange={(e) => p.setLook({ ...look, job: e.target.value })} />
@@ -231,10 +632,10 @@ function useAttach(onPicks: (picks: { path: string; sheets?: string[] }[]) => Pr
   return { start, dialog, busy }
 }
 
-function Setup(p: Props & { role: AgentRole; back: () => void }): JSX.Element {
+function Setup(p: Props & { role: AgentRole; saved?: SavedAgent | null; back: () => void }): JSX.Element {
   const info = roleInfo(p.role)
-  const [look, setLook] = useState<AgentLook>({ role: p.role, name: info.defaultName, color: info.color, tone: 'friendly' })
-  const [autonomy, setAutonomy] = useState<Autonomy>(info.autonomy)
+  const [look, setLook] = useState<AgentLook>(p.saved ? { ...p.saved.look, libraryId: p.saved.id } : { role: p.role, name: info.defaultName, color: info.color, tone: 'friendly' })
+  const [autonomy, setAutonomy] = useState<Autonomy>(p.saved ? p.saved.autonomy : info.autonomy)
   const [project, setProject] = useState('')
   const [files, setFiles] = useState<ProjectFile[]>([])
   const [creating, setCreating] = useState(false)
@@ -243,10 +644,25 @@ function Setup(p: Props & { role: AgentRole; back: () => void }): JSX.Element {
     setFiles((cur) => [...cur.filter((f) => !added.some((a) => a.table === f.table)), ...added])
   }, p.notify)
   const defaultName = files.length ? baseName(files[0].path).replace(/\.[^.]+$/, '') : `${info.title} project`
+  /** Keep a custom agent for later, without starting a project. */
+  const saveOnly = async (): Promise<void> => {
+    setCreating(true)
+    try {
+      const made = { ...look, name: look.name.trim() || info.defaultName }
+      await p.ag.saveToLibrary(made, autonomy)
+      p.notify(`${made.name} is saved. Find it under Custom agent whenever you need it.`)
+      p.back()
+    } finally {
+      setCreating(false)
+    }
+  }
   const create = async (): Promise<void> => {
     setCreating(true)
     try {
-      await p.ag.create({ ...look, name: look.name.trim() || info.defaultName }, autonomy, files, project.trim() || defaultName)
+      const made = { ...look, name: look.name.trim() || info.defaultName }
+      // A custom agent is kept in your saved agents so you can reuse it in any project.
+      const lib = made.role === 'custom' ? await p.ag.saveToLibrary(made, autonomy) : null
+      await p.ag.create(lib ? lib.look : made, autonomy, files, project.trim() || defaultName)
     } finally {
       setCreating(false)
     }
@@ -295,6 +711,11 @@ function Setup(p: Props & { role: AgentRole; back: () => void }): JSX.Element {
             <button className="btn ghost" onClick={p.back}>
               Cancel
             </button>
+            {look.role === 'custom' && (
+              <button className="btn" onClick={saveOnly} disabled={creating || !(look.job ?? '').trim()} title="Keep this agent in your saved agents without starting a project">
+                Only save for later
+              </button>
+            )}
             <button className="btn primary" onClick={create} disabled={creating || (look.role === 'custom' && !(look.job ?? '').trim())} title={look.role === 'custom' && !(look.job ?? '').trim() ? 'Describe the job first' : undefined}>
               {creating ? 'Creating…' : `Start with ${look.name.trim() || info.defaultName}`}
             </button>
@@ -357,8 +778,10 @@ function ProposalCard({ p, canUndo, onDecide, onUndo }: { p: Proposal; canUndo: 
               {p.preview.map((r, i) => (
                 <tr key={i}>
                   <td className="mono">{r.cell}</td>
-                  <td className="muted">{dash(r.before)}</td>
-                  <td className="mono">{r.after}</td>
+                  <td className="muted mono">{r.before !== undefined && r.before !== '' ? <Formula text={String(r.before)} /> : dash(r.before)}</td>
+                  <td className="mono">
+                    <Diff before={r.before} after={r.after} />
+                  </td>
                   {p.check && (
                     <td>
                       {r.expected !== undefined ? (
@@ -439,6 +862,12 @@ function Workspace(p: Props & { project: AgentProject }): JSX.Element {
   const [adding, setAdding] = useState(false)
   const [projSettings, setProjSettings] = useState(false)
   const [changing, setChanging] = useState(false)
+  const [addMenu, setAddMenu] = useState(false)
+  // Linked folders are shown as one row; their files open only when you ask.
+  const [openFolders, setOpenFolders] = useState<Set<string>>(new Set())
+  const toggleFolder = (k: string): void => setOpenFolders((s) => { const n = new Set(s); n.has(k) ? n.delete(k) : n.add(k); return n })
+  const [goalsOpen, setGoalsOpen] = useState(false)
+  const [newGroup, setNewGroup] = useState<string | null>(null)
   const [changeText, setChangeText] = useState('')
   const [q, setQ] = useState('')
   const [side, setSide] = useState(() => window.innerWidth >= 1300)
@@ -511,27 +940,61 @@ function Workspace(p: Props & { project: AgentProject }): JSX.Element {
 
   // Calling an agent with @: "@Tabs fix the dates" goes to Tabs, whoever is selected.
   const handleOf = (l: AgentLook): string => (l.name.trim() || roleInfo(l.role).defaultName).replace(/\s+/g, '')
+  // Everything that can be mentioned with @: agents, files, sheets, folders and columns of this project.
+  const tok = (x: string): string => x.trim().replace(/\s+/g, '_')
+  const catalog = useMemo(() => {
+    const out: Mentionable[] = []
+    for (const a of agents) out.push({ kind: 'agent', token: handleOf(a.look), label: a.look.name.trim() || roleInfo(a.look.role).defaultName, sub: lookTitle(a.look), agent: a })
+    for (const f of project.files) {
+      out.push({ kind: 'file', token: tok(baseName(f.path) + (f.sheet ? `:${f.sheet}` : '')), label: baseName(f.path) + (f.sheet ? ` · ${f.sheet}` : ''), sub: 'file', ai: `the file "${baseName(f.path)}"${f.sheet ? `, sheet "${f.sheet}"` : ''} (table ${f.table})` })
+    }
+    // Same token twice (two sheets named alike): keep the first.
+    const seen = new Set<string>()
+    return out.filter((m) => !seen.has(m.kind + m.token.toLowerCase()) && seen.add(m.kind + m.token.toLowerCase()))
+  }, [agents, project.files])
+  const esc = (x: string): string => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   const mention = /(^|\s)@([^\s@]*)$/.exec(q)
-  const mentionOpts = mention ? agents.filter((a) => handleOf(a.look).toLowerCase().startsWith(mention[2].toLowerCase())) : []
+  const mentionOpts = mention
+    ? catalog
+        .filter((m) => m.token.toLowerCase().includes(mention[2].toLowerCase()))
+        .sort((a, b) => Number(b.token.toLowerCase().startsWith(mention[2].toLowerCase())) - Number(a.token.toLowerCase().startsWith(mention[2].toLowerCase())) || order[a.kind] - order[b.kind])
+        .slice(0, 8)
+    : []
   const [mentionAt, setMentionAt] = useState(0)
-  const pickMention = (a: ProjectAgent): void => {
+  const pickMention = (m: Mentionable): void => {
     if (!mention) return
-    setQ(q.slice(0, mention.index + mention[1].length) + '@' + handleOf(a.look) + ' ')
+    setQ(q.slice(0, mention.index + mention[1].length) + '@' + m.token + ' ')
     input.current?.focus()
   }
+  // The mentions in the text, shown as chips that can be removed.
+  const chips = useMemo(() => {
+    const found: Mentionable[] = []
+    for (const m of q.matchAll(/(^|\s)@([^\s@]+)(?=\s)/g)) {
+      const hit = catalog.find((c) => c.token.toLowerCase() === m[2].toLowerCase())
+      if (hit && !found.includes(hit)) found.push(hit)
+    }
+    return found
+  }, [q, catalog])
+  const dropChip = (m: Mentionable): void => setQ((t) => t.replace(new RegExp(`(^|\\s)@${esc(m.token)}(?=\\s|$)`, 'ig'), ' ').replace(/\s{2,}/g, ' ').trimStart())
   const send = (text: string): void => {
     let t = text.trim()
     if (!t || busy || !provider) return
-    let to: string | undefined
-    const m = agents.map((a) => ({ a, h: '@' + handleOf(a.look) })).find(({ h }) => new RegExp(`(^|\\s)${h.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=\\s|$)`, 'i').test(t))
-    if (m) {
-      to = m.a.id
-      t = t.replace(new RegExp(`(^|\\s)${m.h.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=\\s|$)`, 'i'), ' ').replace(/\s+/g, ' ').trim()
+    // Every mention found in the message. The first agent mentioned gets the message; the others are shown to it as part of the text.
+    const used: Mentionable[] = []
+    for (const m of t.matchAll(/(^|\s)@([^\s@]+)(?=\s|$)/g)) {
+      const hit = catalog.find((c) => c.token.toLowerCase() === m[2].toLowerCase())
+      if (hit && !used.includes(hit)) used.push(hit)
+    }
+    const firstAgent = used.find((u) => u.kind === 'agent')
+    const to = firstAgent?.agent?.id
+    if (firstAgent) {
+      t = t.replace(new RegExp(`(^|\\s)@${esc(firstAgent.token)}(?=\\s|$)`, 'i'), ' ').replace(/\s+/g, ' ').trim()
       if (!t) return
     }
+    const refs = used.filter((u) => u !== firstAgent).map((u) => (u.kind === 'agent' ? `another agent in this project, ${u.label} (${u.sub})` : u.ai!))
     setQ('')
     pinned.current = true
-    ag.send(t, to)
+    ag.send(t, to, refs.length ? `\n\n[The user mentioned with @: ${refs.join('; ')}. This is only names and structure, not data.]` : undefined)
   }
 
   const lastPlan = [...project.items].reverse().find((x) => x.kind === 'plan')?.id
@@ -542,6 +1005,13 @@ function Workspace(p: Props & { project: AgentProject }): JSX.Element {
   }, [project.proposals])
   const empty = project.items.length === 0
   const vars = { ['--ag' as string]: col.main, ['--ag-soft' as string]: col.soft }
+
+  // The files panel: folders made in the project, then linked folders, then loose files.
+  const sections: { key: string; title: string | null; path?: string; folder?: ProjectFolder; files: ProjectFile[] }[] = []
+  for (const g of project.groups ?? []) sections.push({ key: `g:${g}`, title: g, files: project.files.filter((f) => f.group === g) })
+  for (const fo of project.folders ?? []) sections.push({ key: `f:${fo.path}`, title: baseName(fo.path), path: fo.path, folder: fo, files: project.files.filter((f) => f.folder === fo.path && !f.group) })
+  const loose = project.files.filter((f) => !f.group && !f.folder)
+  if (loose.length || !sections.length) sections.push({ key: 'loose', title: sections.length ? 'Other files' : null, files: loose })
 
   return (
     <div className="agents" style={vars}>
@@ -561,9 +1031,9 @@ function Workspace(p: Props & { project: AgentProject }): JSX.Element {
                   disabled={busy && !on}
                   style={{ ['--ag' as string]: (AGENT_COLORS[a.look.color] ?? AGENT_COLORS.blue).main }}
                   onClick={() => (on ? setEditing(true) : ag.selectAgent(a.id))}
-                  title={on ? `${nm} · ${ai.title} · AI agent. Click for settings` : `Talk to ${nm}`}
+                  title={on ? `${nm} · ${lookTitle(a.look)} · AI agent. Click for settings` : `Talk to ${nm}`}
                 >
-                  <AgentAvatar role={a.look.role} color={a.look.color} size={22} state={on ? state : 'idle'} />
+                  <AgentAvatar role={a.look.role} color={a.look.color} avatar={a.look.avatar} size={22} state={on ? state : 'idle'} />
                   <span className="ag-who-text">
                     <b>{nm}</b>
                   </span>
@@ -610,10 +1080,10 @@ function Workspace(p: Props & { project: AgentProject }): JSX.Element {
           <div className="column">
             {empty ? (
               <div className="hero ag-hero">
-                <AgentAvatar role={look.role} color={look.color} size={104} state={state} />
+                <AgentAvatar role={look.role} color={look.color} avatar={look.avatar} size={104} state={state} />
                 <h1 className="hero-title">Hi, I'm {agentName}</h1>
                 <p className="hero-sub">
-                  Your {info.title.toLowerCase()} agent. {info.blurb} I show every step, and I never change your files without asking.
+                  Your {lookTitle(look).toLowerCase()} agent. {info.blurb} I show every step, and I never change your files without asking.
                 </p>
                 {project.files.length === 0 ? (
                   <div className="drop">
@@ -628,11 +1098,18 @@ function Workspace(p: Props & { project: AgentProject }): JSX.Element {
                   </div>
                 ) : (
                   <div className="ag-files wide">
-                    {project.files.map((f) => (
+                    {project.files.filter((f) => !f.folder).map((f) => (
                       <div key={f.table} className="ag-file">
                         <ITable size={14} />
-                        <span className="ag-file-name">{baseName(f.path)}</span>
-                        {f.sheet && <span className="ag-chip">{f.sheet}</span>}
+                        <span className="ag-file-name" title={f.path}>{shortName(baseName(f.path), 40)}</span>
+                        {f.sheet && <span className="ag-chip">{shortName(f.sheet, 16)}</span>}
+                      </div>
+                    ))}
+                    {(project.folders ?? []).map((fo) => (
+                      <div key={fo.path} className="ag-file" title={fo.path}>
+                        <IFolder size={14} />
+                        <span className="ag-file-name">{shortName(baseName(fo.path), 30)}</span>
+                        <span className="ag-chip">{project.files.filter((f) => f.folder === fo.path).length} files · {fo.access === 'read' ? 'read only' : 'read & write'}</span>
                       </div>
                     ))}
                   </div>
@@ -666,7 +1143,7 @@ function Workspace(p: Props & { project: AgentProject }): JSX.Element {
                       const v = visibleText(it.text ?? '', it.streaming)
                       return (
                         <div key={it.id} className="msg-ai ag-msg">
-                          <AgentAvatar role={lookOf(it.agentId).role} color={lookOf(it.agentId).color} size={26} />
+                          <AgentAvatar role={lookOf(it.agentId).role} color={lookOf(it.agentId).color} avatar={lookOf(it.agentId).avatar} size={26} />
                           <div className="ag-msg-body">
                             {v.text.trim() ? <Markdown text={v.text} /> : !v.writingCode && <span className="typing"><i /><i /><i /></span>}
                             {v.writingCode && <div className="writing">Preparing a step…</div>}
@@ -752,6 +1229,19 @@ function Workspace(p: Props & { project: AgentProject }): JSX.Element {
               send(q)
             }}
           >
+            {chips.length > 0 && (
+              <div className="ag-mchips">
+                {chips.map((m) => (
+                  <span key={m.kind + m.token} className={`ag-mchip ${m.kind}`} title={m.sub}>
+                    <MentionIcon m={m} size={14} />
+                    {m.token}
+                    <button type="button" aria-label={`Remove ${m.token}`} onClick={() => dropChip(m)}>
+                      <IClose size={10} />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
             <textarea
               ref={input}
               rows={1}
@@ -779,11 +1269,11 @@ function Workspace(p: Props & { project: AgentProject }): JSX.Element {
             />
             {mentionOpts.length > 0 && (
               <div className="ag-mention" role="listbox">
-                {mentionOpts.map((a, i) => (
-                  <button key={a.id} type="button" role="option" aria-selected={i === mentionAt % mentionOpts.length} className={i === mentionAt % mentionOpts.length ? 'on' : ''} onMouseDown={(e) => (e.preventDefault(), pickMention(a))}>
-                    <AgentAvatar role={a.look.role} color={a.look.color} size={22} />
-                    <b>{handleOf(a.look)}</b>
-                    <span className="muted small">{roleInfo(a.look.role).title}</span>
+                {mentionOpts.map((m, i) => (
+                  <button key={m.kind + m.token + i} type="button" role="option" aria-selected={i === mentionAt % mentionOpts.length} className={i === mentionAt % mentionOpts.length ? 'on' : ''} onMouseDown={(e) => (e.preventDefault(), pickMention(m))}>
+                    <MentionIcon m={m} size={22} />
+                    <b>{m.token}</b>
+                    <span className="muted small">{m.sub}</span>
                   </button>
                 ))}
               </div>
@@ -797,7 +1287,14 @@ function Workspace(p: Props & { project: AgentProject }): JSX.Element {
                 <IShield size={12} />
                 <span className="mpick-label">{AUTONOMY_LABEL[act.autonomy].label}</span>
               </button>
-              <ModelPicker settings={p.settings} setSettings={p.setSettings} goProviders={p.goProviders} goModels={p.goModels} />
+              <AgentModelPicker
+                settings={p.settings}
+                value={act.look.model}
+                onChange={(m) => ag.patch((x) => patchAgent(x, act.id, (a) => ({ ...a, look: { ...a.look, model: m } })))}
+                usage={ag.usage[`${project.id}:${act.id}`] ?? null}
+                goProviders={p.goProviders}
+                goModels={p.goModels}
+              />
               <div className="grow" />
               {busy ? (
                 <button type="button" className="send stop" onClick={ag.stop} title="Stop">
@@ -820,33 +1317,112 @@ function Workspace(p: Props & { project: AgentProject }): JSX.Element {
         <aside className="agents-side">
           <div className="side-sec-title">
             Files
-            <button className="side-add-icon" onClick={attach.start} title="Attach tables" disabled={attach.busy}>
-              <IPlus size={14} />
-            </button>
-          </div>
-          {project.files.length === 0 && <div className="side-empty">No files yet</div>}
-          {project.files.map((f) => {
-            const t = ag.info?.tables.find((x) => x.table === f.table)
-            return (
-              <div key={f.table} className="ag-sidefile">
-                <ITable size={14} />
-                <div className="grow">
-                  <div className="ag-file-name" title={f.path}>
-                    {baseName(f.path)}
-                    {f.sheet ? ` · ${f.sheet}` : ''}
-                  </div>
-                  <div className="muted small">
-                    {t?.missing ? 'File not found' : t ? `${t.rows.toLocaleString()} rows · ${t.kind === 'xlsx' ? 'Excel' : t.kind === 'csv' ? 'CSV' : 'other'}` : 'Reading…'}
-                  </div>
-                  {t && t.kind === 'xlsx' && !t.headerOk && !t.missing && <div className="ag-sidewarn">Header not in row 1: the agent will not write cells here.</div>}
-                  {t && t.risky.filter((r) => r !== 'existing formulas').length > 0 && <div className="ag-sidewarn">Has {t.risky.filter((r) => r !== 'existing formulas').join(', ')}: changes go to a copy.</div>}
+            <span className="side-add-wrap">
+              <button className="side-add-icon" onClick={() => setAddMenu((v) => !v)} title="Add files or a folder" disabled={attach.busy}>
+                <IPlus size={14} />
+              </button>
+              {addMenu && (
+                <div className="side-menu" onMouseLeave={() => setAddMenu(false)}>
+                  <button onClick={() => (setAddMenu(false), attach.start())}>Attach files…</button>
+                  <button onClick={() => (setAddMenu(false), ag.addFolder('read'))}>Add a folder (read only)…</button>
+                  <button onClick={() => (setAddMenu(false), ag.addFolder('write'))}>Add a folder (read and write)…</button>
+                  <button onClick={() => (setAddMenu(false), setNewGroup(''))}>New folder in this project</button>
                 </div>
-                <button className="icon-btn" title="Remove from project (the file is not touched)" onClick={() => ag.removeFile(f.table)}>
-                  <IClose size={13} />
-                </button>
-              </div>
+              )}
+            </span>
+          </div>
+          {newGroup !== null && (
+            <form className="ag-newgroup" onSubmit={(e) => (e.preventDefault(), ag.addGroup(newGroup), setNewGroup(null))}>
+              <input autoFocus placeholder="Folder name, e.g. raw or reports" value={newGroup} maxLength={40} onChange={(e) => setNewGroup(e.target.value)} onKeyDown={(e) => e.key === 'Escape' && setNewGroup(null)} />
+              <button className="btn primary" type="submit" disabled={!newGroup.trim()}>
+                Add
+              </button>
+            </form>
+          )}
+          {project.files.length === 0 && !(project.groups ?? []).length && <div className="side-empty">No files yet</div>}
+          {ag.folderBusy && (
+            <div className="ag-folder-busy">
+              <span className="spinner sm" /> {ag.folderBusy}
+            </div>
+          )}
+          {sections.map((sec) => {
+            const collapsible = sec.title !== null
+            const isOpen = !collapsible || openFolders.has(sec.key)
+            return (
+            <div key={sec.key} className="ag-folder">
+              {sec.title !== null && (
+                <div className="ag-folder-head" title={sec.path}>
+                  <button className={`ag-fold-toggle ${isOpen ? 'open' : ''}`} onClick={() => toggleFolder(sec.key)} aria-expanded={isOpen} title={isOpen ? 'Hide the files' : 'Show the files'}>
+                    <IChevron size={11} />
+                    <IFolder size={13} />
+                    <span className="ag-fold-name">{sec.title}</span>
+                    <span className="ag-fold-count">{sec.files.length}</span>
+                  </button>
+                  {sec.folder && (
+                    <>
+                      <button className={`ag-access ${sec.folder.access}`} title={sec.folder.access === 'read' ? 'Read only: the agent never changes files here. Click to allow changes (each one still needs your approval).' : 'Read and write: changes need your approval and keep a snapshot. Click to make it read only.'} onClick={() => ag.setFolderAccess(sec.folder!.path, sec.folder!.access === 'read' ? 'write' : 'read')}>
+                        {sec.folder.access === 'read' ? 'Read only' : 'Read & write'}
+                      </button>
+                      <button className="icon-btn" title="Look for new or removed files" onClick={() => ag.rescanFolder(sec.folder!.path)}>
+                        <IRefresh size={12} />
+                      </button>
+                      <button className="icon-btn" title="Remove the folder from the project (nothing is deleted)" onClick={() => ag.removeFolder(sec.folder!.path)}>
+                        <IClose size={12} />
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
+              {isOpen && sec.files.length === 0 && sec.title !== null && <div className="side-empty small">Empty</div>}
+              {isOpen && sec.files.map((f) => {
+                const t = ag.info?.tables.find((x) => x.table === f.table)
+                return (
+                  <div key={f.table} className="ag-sidefile">
+                    <ITable size={14} />
+                    <div className="grow">
+                      <div className="ag-file-name" title={`${f.path}${f.sheet ? ` · ${f.sheet}` : ''}`}>
+                        {shortName(baseName(f.path), 26)}
+                      </div>
+                      <div className="muted small">
+                        {f.sheet ? `${shortName(f.sheet, 14)} · ` : ''}
+                        {t?.missing ? 'File not found' : t ? `${t.rows.toLocaleString()} rows · ${t.kind === 'xlsx' ? 'Excel' : t.kind === 'csv' ? 'CSV' : 'other'}` : 'Reading…'}
+                      </div>
+                      {t && t.kind === 'xlsx' && !t.headerOk && !t.missing && <div className="ag-sidewarn">Header not in row 1: the agent will not write cells here.</div>}
+                      {t && t.risky.filter((r) => r !== 'existing formulas').length > 0 && <div className="ag-sidewarn">Has {t.risky.filter((r) => r !== 'existing formulas').join(', ')}: changes go to a copy.</div>}
+                      {(project.groups ?? []).length > 0 && (
+                        <select className="ag-move" value={f.group ?? ''} title="Move to a folder in this project" onChange={(e) => ag.moveFile(f.table, e.target.value || undefined)}>
+                          <option value="">No project folder</option>
+                          {(project.groups ?? []).map((g) => (
+                            <option key={g} value={g}>
+                              {g}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                    </div>
+                    <button className="icon-btn" title="Remove from project (the file is not touched)" onClick={() => ag.removeFile(f.table)}>
+                      <IClose size={13} />
+                    </button>
+                  </div>
+                )
+              })}
+            </div>
             )
           })}
+
+          <button className="btn ag-goals-btn" onClick={() => setGoalsOpen(true)}>
+            <IShield size={13} /> Goals and memory
+            {(project.memory ?? []).some((n) => n.status === 'proposed') && <span className="ag-badge">{(project.memory ?? []).filter((n) => n.status === 'proposed').length}</span>}
+          </button>
+          {(project.goals ?? []).filter((g) => g.status !== 'done').map((g) => (
+            <div key={g.id} className="ag-goal-mini" onClick={() => setGoalsOpen(true)}>
+              <span className={`ag-dot ${g.status === 'blocked' ? 'failed' : g.status === 'active' ? 'applied' : 'proposed'}`} />
+              <span className="grow">{g.outcome}</span>
+              <span className="muted small">
+                {g.steps.filter((s) => s.done).length}/{g.steps.length || '?'}
+              </span>
+            </div>
+          ))}
 
           <div className="side-sec-title" style={{ marginTop: 18 }}>
             Changes
@@ -874,18 +1450,20 @@ function Workspace(p: Props & { project: AgentProject }): JSX.Element {
         </aside>
       )}
 
-      {editing && <EditAgent project={project} agent={act} close={() => setEditing(false)} patch={ag.patch} removeAgent={() => (ag.removeAgent(act.id), setEditing(false))} busy={busy} />}
+      {editing && <EditAgent saveToLibrary={ag.saveToLibrary} project={project} agent={act} close={() => setEditing(false)} patch={ag.patch} removeAgent={() => (ag.removeAgent(act.id), setEditing(false))} busy={busy} />}
+      {goalsOpen && <GoalsMemory project={project} ag={ag} agents={agents} close={() => setGoalsOpen(false)} busy={busy} />}
       {projSettings && <ProjectSettings project={project} close={() => setProjSettings(false)} rename={(n) => ag.patch((x) => ({ ...x, name: n }))} remove={() => ag.remove(project.id)} busy={busy} />}
-      {adding && <AddAgent close={() => setAdding(false)} add={(l, a) => (ag.addAgent(l, a), setAdding(false))} />}
+      {adding && <AddAgent library={ag.library} saveOnly={async (l, a) => { await ag.saveToLibrary(l, a); p.notify(`${l.name} is saved. Find it under Custom agent whenever you need it.`); setAdding(false) }} close={() => setAdding(false)} add={async (l, a) => { const k = l.role === 'custom' && !l.libraryId ? (await ag.saveToLibrary(l, a)).look : l; ag.addAgent(k, a); setAdding(false) }} />}
       {attach.dialog}
     </div>
   )
 }
 
-function EditAgent({ project, agent, close, patch, removeAgent, busy }: { project: AgentProject; agent: ProjectAgent; close: () => void; patch: (fn: (p: AgentProject) => AgentProject) => void; removeAgent: () => void; busy: boolean }): JSX.Element {
+function EditAgent({ project, agent, close, patch, removeAgent, busy, saveToLibrary }: { saveToLibrary: (look: AgentLook, autonomy: Autonomy) => Promise<SavedAgent>; project: AgentProject; agent: ProjectAgent; close: () => void; patch: (fn: (p: AgentProject) => AgentProject) => void; removeAgent: () => void; busy: boolean }): JSX.Element {
   const [look, setLook] = useState(agent.look)
   const [autonomy, setAutonomy] = useState(agent.autonomy)
   const [delAgent, setDelAgent] = useState(false)
+  const [savedMsg, setSavedMsg] = useState(false)
   return (
     <div className="modal-back" onMouseDown={(e) => e.target === e.currentTarget && close()}>
       <div className="modal sm">
@@ -905,6 +1483,17 @@ function EditAgent({ project, agent, close, patch, removeAgent, busy }: { projec
               </button>
             )}
             <span className="grow" />
+            <button
+              className="btn ghost"
+              title="Keep this agent (name, look, job, rules, model, approval level) to use in any project"
+              onClick={async () => {
+                const s = await saveToLibrary({ ...look, name: look.name.trim() || roleInfo(look.role).defaultName }, autonomy)
+                setLook((l) => ({ ...l, libraryId: s.id }))
+                setSavedMsg(true)
+              }}
+            >
+              {savedMsg ? 'Saved to my library' : look.libraryId ? 'Update my library copy' : 'Save to my library'}
+            </button>
             <button className="btn ghost" onClick={close}>
               Cancel
             </button>
@@ -925,7 +1514,7 @@ function EditAgent({ project, agent, close, patch, removeAgent, busy }: { projec
 }
 
 /** Add one more agent to the open project: pick a role, then name it. */
-function AddAgent({ close, add }: { close: () => void; add: (look: AgentLook, autonomy: Autonomy) => void }): JSX.Element {
+function AddAgent({ close, add, library, saveOnly }: { close: () => void; add: (look: AgentLook, autonomy: Autonomy) => void | Promise<void>; saveOnly: (look: AgentLook, autonomy: Autonomy) => void | Promise<void>; library: SavedAgent[] }): JSX.Element {
   const [role, setRole] = useState<AgentRole | null>(null)
   const info = role ? roleInfo(role) : null
   const [look, setLook] = useState<AgentLook | null>(null)
@@ -949,6 +1538,23 @@ function AddAgent({ close, add }: { close: () => void; add: (look: AgentLook, au
           {!look || !info ? (
             <>
               <p className="muted small">Agents in a project share the same files. Each keeps its own conversation, and every change still needs your approval.</p>
+              {library.length > 0 && (
+                <>
+                  <div className="ag-sec-sm">My agents</div>
+                  <div className="ag-pick-list">
+                    {library.map((s) => (
+                      <button key={s.id} className="ag-pick" onClick={() => add({ ...s.look, libraryId: s.id }, s.autonomy)} style={{ ['--ag' as string]: AGENT_COLORS[s.look.color]?.main }}>
+                        <AgentAvatar role={s.look.role} color={s.look.color} avatar={s.look.avatar} size={40} />
+                        <span>
+                          <b>{s.look.name}</b>
+                          <small className="muted">{lookTitle(s.look)} · saved</small>
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                  <div className="ag-sec-sm">Templates</div>
+                </>
+              )}
               <div className="ag-pick-list">
                 {ROLES.map((r) => (
                   <button key={r.role} className="ag-pick" onClick={() => choose(r.role)} style={{ ['--ag' as string]: AGENT_COLORS[r.color].main }}>
@@ -969,6 +1575,11 @@ function AddAgent({ close, add }: { close: () => void; add: (look: AgentLook, au
                   Back
                 </button>
                 <span className="grow" />
+                {look.role === 'custom' && (
+                  <button className="btn" disabled={!(look.job ?? '').trim()} onClick={() => saveOnly({ ...look, name: look.name.trim() || info.defaultName }, autonomy)} title="Keep this agent in your saved agents without adding it to this project">
+                    Only save for later
+                  </button>
+                )}
                 <button className="btn primary" disabled={look.role === 'custom' && !(look.job ?? '').trim()} onClick={() => add({ ...look, name: look.name.trim() || info.defaultName }, autonomy)}>
                   Add to project
                 </button>
