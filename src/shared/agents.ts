@@ -270,6 +270,10 @@ export interface AgentProject {
   activeAgent?: string
   /** The agent working right now (stamps its messages). */
   workingAgent?: string
+  /** Person in charge of team answers. */
+  pic?: string
+  /** Set while a team works: whether the working agent is contributing or writing the final answer. */
+  workingTeam?: 'part' | 'final'
   files: ProjectFile[]
   /** Whole folders linked to the project, and the names of folders made inside it. */
   folders?: ProjectFolder[]

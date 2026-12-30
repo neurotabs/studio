@@ -197,6 +197,8 @@ export interface ChatItem {
   proposalId?: string
   /** Agent projects: which agent wrote or was asked this. */
   agentId?: string
+  /** Team answers: a contributor's note (folded away) or the PIC's final answer. */
+  team?: 'part' | 'final'
 }
 
 /** What left the machine for one LLM call: shown as a receipt under the answer. */
@@ -225,7 +227,7 @@ export type AgentEvent =
 
 export interface AuditEntry {
   at: string
-  kind: 'llm-request' | 'llm-response' | 'blocked' | 'kernel-exec' | 'dataset-load' | 'dataset-close' | 'export' | 'install' | 'agent-write'
+  kind: 'llm-request' | 'llm-response' | 'blocked' | 'kernel-exec' | 'dataset-load' | 'dataset-close' | 'export' | 'install' | 'agent-write' | 'dataset-search'
   provider?: string
   locality?: Locality
   detail: unknown
@@ -394,6 +396,8 @@ export interface Dashboard {
   theme: 'dark' | 'light'
   palette: string
   panels: Panel[]
+  /** The conversation with Dash about this dashboard. */
+  ask?: { id: string; from: 'user' | 'dash'; text: string }[]
   /** Add the "model-generated" banner to the page (for dashboards that show generated data). */
   generated?: boolean
   createdAt: string
@@ -416,6 +420,8 @@ export interface DashSuggestResult {
   /** Titles of existing panels the agent suggests removing. Nothing is removed until the user approves. */
   remove: string[]
   agent: { name: string; role: string }
+  /** A short message from the agent: an answer, a question, or why it cannot help here. */
+  note?: string
   /** One line about what was sent to the AI model, for the receipt. */
   sent: string
   skipped: string[]

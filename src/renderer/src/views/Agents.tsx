@@ -6,6 +6,8 @@ import {
   lookTitle
 } from '@shared/agents'
 import type { Settings } from '@shared/types'
+import { visibleText } from '../visibleText'
+import { parseTeam, picOf, MAX_TEAM } from '@shared/team'
 import { api, errText } from '../api'
 import type { AgentsApi } from '../agentState'
 import { AgentAvatar, AVATAR_CHOICES, type AvatarState } from '../components/AgentAvatar'
@@ -729,12 +731,6 @@ function Setup(p: Props & { role: AgentRole; saved?: SavedAgent | null; back: ()
 
 // ------------------------------------------------------------------ workspace
 
-function visibleText(t: string, streaming?: boolean): { text: string; writingCode: boolean } {
-  if (!streaming) return { text: t, writingCode: false }
-  const i = t.indexOf('```')
-  return i >= 0 ? { text: t.slice(0, i), writingCode: true } : { text: t, writingCode: false }
-}
-
 const dash = (s: string): string => (s === '' ? '—' : s)
 
 function ProposalCard({ p, canUndo, onDecide, onUndo }: { p: Proposal; canUndo: boolean; onDecide: (approve: boolean) => void; onUndo: () => void }): JSX.Element {
@@ -985,6 +981,15 @@ function Workspace(p: Props & { project: AgentProject }): JSX.Element {
       const hit = catalog.find((c) => c.token.toLowerCase() === m[2].toLowerCase())
       if (hit && !used.includes(hit)) used.push(hit)
     }
+    const team = parseTeam(t, agents)
+    if (team.ids.length > 1) {
+      const files = used.filter((u) => u.kind !== 'agent').map((u) => u.ai!)
+      if (team.skipped.length) p.notify(`Up to ${MAX_TEAM} agents answer one message. The others were left out.`)
+      setQ('')
+      pinned.current = true
+      ag.sendTeam(t, team, files.length ? `\n\n[The user mentioned with @: ${files.join('; ')}. This is only names and structure, not data.]` : undefined)
+      return
+    }
     const firstAgent = used.find((u) => u.kind === 'agent')
     const to = firstAgent?.agent?.id
     if (firstAgent) {
@@ -996,6 +1001,9 @@ function Workspace(p: Props & { project: AgentProject }): JSX.Element {
     pinned.current = true
     ag.send(t, to, refs.length ? `\n\n[The user mentioned with @: ${refs.join('; ')}. This is only names and structure, not data.]` : undefined)
   }
+
+  const called = parseTeam(q, agents)
+  const pic = picOf(project)
 
   const lastPlan = [...project.items].reverse().find((x) => x.kind === 'plan')?.id
   const lastApplied = useMemo(() => {
@@ -1037,6 +1045,20 @@ function Workspace(p: Props & { project: AgentProject }): JSX.Element {
                   <span className="ag-who-text">
                     <b>{nm}</b>
                   </span>
+                  {agents.length > 1 && (
+                    <span
+                      className={`ag-pic ${pic?.id === a.id ? 'on' : ''}`}
+                      role="button"
+                      aria-pressed={pic?.id === a.id}
+                      title={pic?.id === a.id ? `${nm} is the PIC: writes the final answer when several agents are called` : `Make ${nm} the PIC`}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        ag.setPic(a.id)
+                      }}
+                    >
+                      PIC
+                    </span>
+                  )}
                 </button>
               )
             })}
@@ -1135,16 +1157,29 @@ function Workspace(p: Props & { project: AgentProject }): JSX.Element {
                     case 'user':
                       return (
                         <div key={it.id} className="msg-user">
-                          {agents.length > 1 && <span className="ag-to">to {lookOf(it.agentId).name.trim() || roleInfo(lookOf(it.agentId).role).defaultName}</span>}
+                          {agents.length > 1 && it.agentId && <span className="ag-to">to {lookOf(it.agentId).name.trim() || roleInfo(lookOf(it.agentId).role).defaultName}</span>}
                           {it.text}
                         </div>
                       )
                     case 'assistant': {
                       const v = visibleText(it.text ?? '', it.streaming)
+                      const speaker = lookOf(it.agentId).name.trim() || roleInfo(lookOf(it.agentId).role).defaultName
+                      // A contributor's note stays folded; only the PIC's answer is shown open.
+                      if (it.team === 'part')
+                        return v.text.trim() ? (
+                          <details key={it.id} className="ag-part">
+                            <summary>
+                              <AgentAvatar role={lookOf(it.agentId).role} color={lookOf(it.agentId).color} avatar={lookOf(it.agentId).avatar} size={18} />
+                              {speaker}'s note
+                            </summary>
+                            <Markdown text={v.text} />
+                          </details>
+                        ) : null
                       return (
                         <div key={it.id} className="msg-ai ag-msg">
                           <AgentAvatar role={lookOf(it.agentId).role} color={lookOf(it.agentId).color} avatar={lookOf(it.agentId).avatar} size={26} />
                           <div className="ag-msg-body">
+                            {it.team === 'final' && <div className="ag-final">{speaker} · final answer</div>}
                             {v.text.trim() ? <Markdown text={v.text} /> : !v.writingCode && <span className="typing"><i /><i /><i /></span>}
                             {v.writingCode && <div className="writing">Preparing a step…</div>}
                           </div>
@@ -1194,7 +1229,7 @@ function Workspace(p: Props & { project: AgentProject }): JSX.Element {
                         </div>
                       ) : null
                     case 'receipt':
-                      return <ReceiptChip key={it.id} r={it.receipt!} />
+                      return it.team === 'part' ? null : <ReceiptChip key={it.id} r={it.receipt!} />
                     case 'note':
                       return (
                         <div key={it.id} className="msg-note">
@@ -1240,6 +1275,11 @@ function Workspace(p: Props & { project: AgentProject }): JSX.Element {
                     </button>
                   </span>
                 ))}
+              </div>
+            )}
+            {called.ids.length > 1 && (
+              <div className="ag-team-hint">
+                {called.ids.length} agents will answer {called.inOrder ? 'in order' : 'one by one'}, then {called.leadId ? handleOf(agentById(project, called.leadId).look) : pic ? handleOf(pic.look) : 'the PIC'} writes the final answer ({called.ids.length + 1} AI runs).
               </div>
             )}
             <textarea

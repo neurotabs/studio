@@ -1,3 +1,4 @@
+import type { FinderDetail, FinderDownload, FinderSearch } from '@shared/finder'
 import type { AgentModel, AgentProject, AgentProjectMeta, Goal, ProjectFolder, SavedAgent, ProjectEvent, ProjectFile, ProjectInfo, Proposal } from '@shared/agents'
 import type {
   AgentScope, AuditEntry, FolderInfo, FolderLoadResult, Session, SessionEvent, SessionMeta, Cell, DatasetProfile, DetectedProvider, ExecResult,
@@ -75,13 +76,23 @@ export interface Api {
   deleteDashboard(id: string): Promise<DashboardMeta[]>
   computePanel(type: PanelType, spec: PanelSpec): Promise<{ data: PanelData; title: string; subtitle: string }>
   refreshDashboard(d: Dashboard): Promise<{ dashboard: Dashboard; refreshed: number; failed: string[] }>
-  suggestPanels(table: string, request: string, agent?: { role: string; name: string; model?: AgentModel }, existing?: string[]): Promise<DashSuggestResult>
+  suggestPanels(table: string, request: string, agent?: { role: string; name: string; model?: AgentModel }, existing?: string[], history?: { from: 'user' | 'dash'; text: string }[]): Promise<DashSuggestResult>
   exportDashboard(d: Dashboard, format: DashFormat): Promise<string | null>
   revealFile(path: string): Promise<void>
   readAudit(): Promise<AuditEntry[]>
   openAuditFolder(): Promise<void>
   exportNotebook(cells: Cell[]): Promise<string | null>
   openExternal(url: string): Promise<void>
+  searchDatasets(q: string): Promise<FinderSearch>
+  datasetDetails(key: string): Promise<FinderDetail>
+  downloadDataset(key: string, file: string): Promise<FinderDownload>
+  cancelDownload(): Promise<void>
+  /** The folder chosen for downloads, or null for the app's own folder. */
+  downloadFolder(): Promise<string | null>
+  pickDownloadFolder(): Promise<string | null>
+  useDefaultDownloadFolder(): Promise<void>
+  parquetReady(): Promise<boolean>
+  onDownloadProgress(cb: (p: { done: number; total?: number }) => void): () => void
   saveImage(base64: string, name: string): Promise<string | null>
   copyImage(base64: string): Promise<boolean>
 }

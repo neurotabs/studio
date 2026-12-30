@@ -2,11 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { FOLDER_PREFIX, isFolderKey } from '../scope'
 import { DASH_CSS, dashVarStyle, dateLabel, exportLines, GAP_PX, newDashboard, newPanel, PALETTES, ROW_PX, typeInfo, canRefresh } from '@shared/dashPage'
-import { AGENT_COLORS, ROLES, lookTitle, roleInfo, type AgentModel, type AgentRole, type SavedAgent } from '@shared/agents'
+import { AGENT_COLORS, roleInfo, type AgentModel } from '@shared/agents'
 import { AgentAvatar } from '../components/AgentAvatar'
-import type { DashSuggestResult, Dashboard, DashboardMeta, DashFormat, DatasetProfile, Panel, PanelSpec, PanelType } from '@shared/types'
+import type { Settings, DashSuggestResult, Dashboard, DashboardMeta, DashFormat, DatasetProfile, Panel, PanelSpec, PanelType } from '@shared/types'
 import { GENERATED_BANNER } from '@shared/types'
-import { api, errText } from '../api'
+import { api, errText, uid } from '../api'
+import { AgentModelPicker } from '../components/AgentModelPicker'
 import { IClose, ICopy, IEdit, IEye, IGrip, IPalette, IPlus, IRefresh, IShare, ISpark, ITrash } from '../components/Icons'
 import { PanelBuilder } from '../components/PanelBuilder'
 import { PanelBody, useChartTips } from '../components/PanelView'
@@ -17,6 +18,7 @@ interface Props {
   setActiveDs: (key: string) => void
   notify: (t: string) => void
   goData: () => void
+  settings: Settings | null
 }
 
 const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v))
@@ -65,7 +67,7 @@ function useDashStyles(): void {
 /** The theme the app is showing now ('system' is already resolved on <html data-theme>). */
 export const appTheme = (): 'dark' | 'light' => (document.documentElement.dataset.theme === 'light' ? 'light' : 'dark')
 
-export function DashboardsView({ datasets: all, activeDs, setActiveDs, notify, goData }: Props): JSX.Element {
+export function DashboardsView({ datasets: all, activeDs, setActiveDs, notify, goData, settings }: Props): JSX.Element {
   useDashStyles()
   // The table that is active in the sidebar (or the first table of the active folder) comes first, so every default follows it.
   const datasets = useMemo(() => {
@@ -94,6 +96,7 @@ export function DashboardsView({ datasets: all, activeDs, setActiveDs, notify, g
   if (open) {
     return (
       <Editor
+        settings={settings}
         initial={open}
         datasets={datasets}
         onPick={setActiveDs}
@@ -185,7 +188,7 @@ export function DashboardsView({ datasets: all, activeDs, setActiveDs, notify, g
 
 // ------------------------------------------------------------------------------------------------ editor
 
-function Editor({ initial, datasets: openTables, onPick, notify, goData, onBack }: { initial: Dashboard; datasets: DatasetProfile[]; onPick: (table: string) => void; notify: (t: string) => void; goData: () => void; onBack: () => void }): JSX.Element {
+function Editor({ initial, datasets: openTables, onPick, notify, goData, onBack, settings }: { settings: Settings | null; initial: Dashboard; datasets: DatasetProfile[]; onPick: (table: string) => void; notify: (t: string) => void; goData: () => void; onBack: () => void }): JSX.Element {
   const [dash, setDash] = useState<Dashboard>(initial)
   const [edit, setEdit] = useState(true)
   const [builder, setBuilder] = useState<{ panel?: Panel } | null>(null)
@@ -231,21 +234,51 @@ function Editor({ initial, datasets: openTables, onPick, notify, goData, onBack 
   const addPanels = (ps: Panel[]): void => change((d) => ({ ...d, panels: [...d.panels, ...ps] }))
   // "Ask agent" runs in the background: close the window and keep working, you get a notice when it finishes.
   const [job, setJob] = useState<AskJob | null>(null)
-  const runAsk = async (table: string, request: string, who: { role: AgentRole; name: string; model?: AgentModel }): Promise<void> => {
-    setJob({ busy: true, startedAt: Date.now(), draft: null, error: null, name: who.name })
+  const [askModel, setAskModel] = useState<AgentModel | undefined>(() => {
     try {
-      const r = await api.suggestPanels(table, request, who, dash.panels.map((p) => p.title).filter(Boolean))
-      setJob((j) => ({ busy: false, startedAt: j?.startedAt ?? Date.now(), endedAt: Date.now(), draft: r, error: null, name: r.agent.name }))
-      notify(`${r.agent.name} finished: ${r.panels.length} new panel${r.panels.length === 1 ? '' : 's'}${r.remove.length ? ` and ${r.remove.length} to remove` : ''} ready to review. Open "Review proposal".`)
+      return JSON.parse(localStorage.getItem('nt-dash-model') ?? 'null') ?? undefined
+    } catch {
+      return undefined
+    }
+  })
+  const pickAskModel = (m: AgentModel | undefined): void => {
+    setAskModel(m)
+    localStorage.setItem('nt-dash-model', JSON.stringify(m ?? null))
+  }
+  /** The panels as they were before the last approval, to undo it. */
+  const [before, setBefore] = useState<Panel[] | null>(null)
+  const say = (from: 'user' | 'dash', text: string): void => change((d) => ({ ...d, ask: [...(d.ask ?? []), { id: uid(), from, text }].slice(-60) }))
+  const runAsk = async (table: string, request: string): Promise<void> => {
+    const history = latest.current.ask ?? []
+    say('user', request)
+    setJob({ busy: true, startedAt: Date.now(), draft: null, error: null, name: DASH.defaultName })
+    try {
+      const r = await api.suggestPanels(table, request, { role: 'analyst', name: DASH.defaultName, model: askModel }, latest.current.panels.map((p) => p.title).filter(Boolean), history)
+      const changes = r.panels.length || r.remove.length
+      say(
+        'dash',
+        [r.note, changes ? `I propose ${r.panels.length ? `${r.panels.length} new panel${r.panels.length === 1 ? '' : 's'}${r.panels.length ? ` (${r.panels.map((p) => p.title).join(', ')})` : ''}` : ''}${r.panels.length && r.remove.length ? ' and ' : ''}${r.remove.length ? `removing ${r.remove.join(', ')}` : ''}.` : '', !r.note && !changes ? 'I have nothing to change for that.' : '', r.skipped.length ? `Skipped: ${r.skipped.join('; ')}` : '']
+          .filter(Boolean)
+          .join(' ')
+      )
+      setJob(changes ? { busy: false, startedAt: Date.now(), draft: r, error: null, name: DASH.defaultName } : null)
+      notify(changes ? `${DASH.defaultName}'s proposal is ready to review.` : `${DASH.defaultName} replied.`)
     } catch (e) {
-      setJob((j) => ({ busy: false, startedAt: j?.startedAt ?? Date.now(), endedAt: Date.now(), draft: null, error: errText(e), name: who.name }))
-      notify(`${who.name} could not finish: ${errText(e)}`)
+      setJob({ busy: false, startedAt: Date.now(), draft: null, error: errText(e), name: DASH.defaultName })
+      notify(`${DASH.defaultName} could not finish: ${errText(e)}`)
     }
   }
   const applyAgent = (ps: Panel[], remove: string[]): void => {
+    setBefore(latest.current.panels)
     change((d) => ({ ...d, panels: [...d.panels.filter((p) => !remove.includes(p.title)), ...ps] }))
-    const who = job?.draft?.agent.name ?? job?.name ?? 'The agent'
-    notify(`${who} finished building the dashboard: ${ps.length} panel${ps.length === 1 ? '' : 's'} added${remove.length ? `, ${remove.length} removed` : ''}.`)
+    say('dash', `Done: ${ps.length} panel${ps.length === 1 ? '' : 's'} added${remove.length ? `, ${remove.length} removed` : ''}.`)
+    notify(`${DASH.defaultName} finished building the dashboard: ${ps.length} panel${ps.length === 1 ? '' : 's'} added${remove.length ? `, ${remove.length} removed` : ''}.`)
+  }
+  const undoAgent = (): void => {
+    if (!before) return
+    change((d) => ({ ...d, panels: before }))
+    setBefore(null)
+    say('dash', 'Undone: the panels are back as they were.')
   }
 
   const refresh = async (): Promise<void> => {
@@ -479,7 +512,7 @@ function Editor({ initial, datasets: openTables, onPick, notify, goData, onBack 
           }}
         />
       )}
-      {aiOpen && <AskAi datasets={datasets} job={job} onRun={runAsk} onDiscard={() => setJob(null)} onPick={onPick} onClose={() => setAiOpen(false)} onAdd={applyAgent} goData={goData} />}
+      {aiOpen && <AskDash dark={dash.theme === 'dark'} vars={vars} datasets={datasets} messages={dash.ask ?? []} job={job} settings={settings} model={askModel} setModel={pickAskModel} onRun={runAsk} onDiscard={() => setJob(null)} onPick={onPick} onClose={() => setAiOpen(false)} onApprove={applyAgent} onUndo={before ? undoAgent : undefined} goData={goData} />}
       {exportOpen && (
         <ExportDialog
           dash={dash}
@@ -498,172 +531,177 @@ function Editor({ initial, datasets: openTables, onPick, notify, goData, onBack 
 
 type AskJob = { busy: boolean; startedAt: number; endedAt?: number; draft: DashSuggestResult | null; error: string | null; name: string }
 
-/** A bar that fills while the agent works (the time is not known, so it slows down as it nears the end) and completes when it finishes. */
-function WorkBar({ job }: { job: AskJob }): JSX.Element {
-  const [now, setNow] = useState(Date.now())
-  useEffect(() => {
-    if (!job.busy) return
-    const t = window.setInterval(() => setNow(Date.now()), 250)
-    return () => window.clearInterval(t)
-  }, [job.busy])
-  const sec = Math.max(0, ((job.busy ? now : job.endedAt ?? now) - job.startedAt) / 1000)
-  const pct = job.busy ? Math.min(92, Math.round(92 * (1 - Math.exp(-sec / 12)))) : 100
-  const stage = sec < 2 ? 'Reading the column names and summaries' : sec < 8 ? `Asking ${job.name} to design panels` : 'Building the panels from computed results'
-  return (
-    <div className="ask-prog" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
-      <div className="ask-prog-bar">
-        <i style={{ width: `${pct}%` }} />
-      </div>
-      <div className="ask-prog-text">
-        <span>{job.busy ? stage : 'Finished'}</span>
-        <span className="muted small">
-          {pct}% · {Math.floor(sec)} s
-        </span>
-      </div>
-    </div>
-  )
+const DASH = roleInfo('analyst')
+const CHIPS = ['Give me an overview dashboard', 'Add a panel by age group', 'What does this dashboard show?']
+
+interface AskProps {
+  /** The dashboard's theme and colours, so previews look like its panels. */
+  dark: boolean
+  vars: React.CSSProperties
+  datasets: DatasetProfile[]
+  messages: NonNullable<Dashboard['ask']>
+  job: AskJob | null
+  settings: Settings | null
+  model: AgentModel | undefined
+  setModel: (m: AgentModel | undefined) => void
+  onRun: (table: string, request: string) => void
+  onDiscard: () => void
+  onPick: (table: string) => void
+  onClose: () => void
+  onApprove: (p: Panel[], remove: string[]) => void
+  onUndo?: () => void
+  goData: () => void
 }
 
-/** "Ask agent": an agent proposes panels (and removals) as a preview. Nothing changes until the user approves. */
-function AskAi({ datasets, job, onRun, onDiscard, onPick, onClose, onAdd, goData }: { datasets: DatasetProfile[]; job: AskJob | null; onRun: (table: string, request: string, who: { role: AgentRole; name: string; model?: AgentModel }) => void; onDiscard: () => void; onPick: (table: string) => void; onClose: () => void; onAdd: (p: Panel[], remove: string[]) => void; goData: () => void }): JSX.Element {
+/** "Ask agent": a chat with Dash about this dashboard. Changes are proposals; nothing changes until approved. */
+function AskDash({ dark, vars, datasets, messages, job, settings, model, setModel, onRun, onDiscard, onPick, onClose, onApprove, onUndo, goData }: AskProps): JSX.Element {
   const [table, setTable] = useState(datasets[0]?.name ?? '')
-  const [request, setRequest] = useState('')
-  const [library, setLibrary] = useState<SavedAgent[]>([])
-  const [pick, setPick] = useState('analyst')
+  const [text, setText] = useState('')
   const [drop, setDrop] = useState<Set<string>>(new Set())
   const draft = job?.draft ?? null
-  useEffect(() => {
-    api.agentLibrary().then(setLibrary).catch(() => {})
-  }, [])
+  const busy = Boolean(job?.busy)
+  const [now, setNow] = useState(Date.now())
+  const end = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (draft) setDrop(new Set(draft.remove))
   }, [draft])
-  const who = ((): { role: AgentRole; name: string; model?: AgentModel } => {
-    const s = library.find((x) => x.id === pick)
-    if (s) return { role: s.look.role, name: s.look.name, model: s.look.model }
-    const r = roleInfo(pick as AgentRole)
-    return { role: r.role, name: r.defaultName }
-  })()
-  const col = AGENT_COLORS[roleInfo(who.role).color]?.main
-  const busy = Boolean(job?.busy)
-  const error = job?.error ?? null
+  useEffect(() => {
+    if (!busy) return
+    const t = window.setInterval(() => setNow(Date.now()), 500)
+    return () => window.clearInterval(t)
+  }, [busy])
+  useEffect(() => end.current?.scrollIntoView({ block: 'end' }), [messages.length, busy, draft])
+  const sec = job ? (now - job.startedAt) / 1000 : 0
+  const col = (AGENT_COLORS[DASH.color] ?? AGENT_COLORS.blue).main
+  const send = (t: string): void => {
+    if (!t.trim() || busy || !table) return
+    setText('')
+    onDiscard()
+    onRun(table, t.trim())
+  }
 
   return createPortal(
     <div className="modal-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal sm" style={{ ['--ag' as string]: col }}>
-        <div className="modal-head">
-          <div className="modal-title row" style={{ gap: 8 }}>
-            <AgentAvatar role={draft ? (draft.agent.role as AgentRole) : who.role} color={roleInfo(who.role).color} size={28} state={busy ? 'thinking' : draft ? 'done' : 'idle'} />
-            Ask {draft ? draft.agent.name : busy && job ? job.name : who.name}
+      <div className="modal dchat" role="dialog" aria-label={`Ask ${DASH.defaultName}`} style={{ ['--ag' as string]: col }}>
+        <div className="dchat-head">
+          <AgentAvatar role="analyst" color={DASH.color} size={28} state={busy ? 'thinking' : 'idle'} />
+          <div>
+            <b>{DASH.defaultName}</b>
+            <span className="muted small">{DASH.title} · AI agent</span>
           </div>
-          <button className="icon-btn" onClick={onClose}>
+          <span className="grow" />
+          {datasets.length > 0 && (
+            <select value={table} onChange={(e) => (setTable(e.target.value), onPick(e.target.value))} title="Table to work on">
+              {datasets.map((d) => (
+                <option key={d.name} value={d.name}>
+                  {d.name}
+                </option>
+              ))}
+            </select>
+          )}
+          <button className="icon-btn" onClick={onClose} title="Close (Dash keeps working)">
             <IClose size={15} />
           </button>
         </div>
-        <div className="modal-scroll">
+        <div className="dchat-body">
           {!datasets.length ? (
             <>
-              <p className="muted">Open a table first. The agent sees its column names and summary statistics, never the rows.</p>
-              <button onClick={() => { onClose(); goData() }}>Go to Data</button>
-            </>
-          ) : busy && job ? (
-            <>
-              <WorkBar job={job} />
-              <p className="muted small">You can close this window. {job.name} keeps working and you will get a notice when the proposal is ready.</p>
-              <div className="row">
-                <button onClick={onClose}>Keep working in the background</button>
-              </div>
-            </>
-          ) : draft ? (
-            <>
-              <WorkBar job={job!} />
-              <p>
-                {draft.agent.name} proposes {draft.panels.length ? `${draft.panels.length} new panel${draft.panels.length === 1 ? '' : 's'}` : 'no new panels'}
-                {draft.remove.length ? ` and removing ${draft.remove.length}` : ''}. Nothing changes until you approve.
-              </p>
-              {draft.panels.length > 0 && (
-                <ul className="ag-draft">
-                  {draft.panels.map((p) => (
-                    <li key={p.id}>
-                      <b>{p.title}</b> <span className="muted small">{p.type}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {draft.remove.length > 0 && (
-                <>
-                  <div className="ag-sec-sm">Remove</div>
-                  {draft.remove.map((t) => (
-                    <label key={t} className="ag-check">
-                      <input type="checkbox" checked={drop.has(t)} onChange={(e) => setDrop((s) => { const n = new Set(s); e.target.checked ? n.add(t) : n.delete(t); return n })} /> {t}
-                    </label>
-                  ))}
-                </>
-              )}
-              <p className="muted small">{draft.sent}</p>
-              {draft.skipped.length > 0 && (
-                <ul className="muted small">
-                  {draft.skipped.map((s) => (
-                    <li key={s}>Skipped: {s}</li>
-                  ))}
-                </ul>
-              )}
-              <div className="row">
-                <button className="primary" disabled={!draft.panels.length && !drop.size} onClick={() => (onAdd(draft.panels, [...drop]), onDiscard(), onClose())}>
-                  Approve
-                </button>
-                <button onClick={onDiscard}>Change the request</button>
-                <button onClick={() => (onDiscard(), onClose())}>Reject</button>
-              </div>
+              <p className="muted">Open a table first. {DASH.defaultName} sees column names and summary statistics, never the rows.</p>
+              <button onClick={() => (onClose(), goData())}>Go to Data</button>
             </>
           ) : (
             <>
-              <label className="pb-field">
-                <span>Agent</span>
-                <select value={pick} onChange={(e) => setPick(e.target.value)}>
-                  {library.length > 0 && (
-                    <optgroup label="My agents">
-                      {library.map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {s.look.name} · {lookTitle(s.look)}
-                        </option>
-                      ))}
-                    </optgroup>
-                  )}
-                  <optgroup label="Agents">
-                    {ROLES.filter((r) => r.role !== 'custom').map((r) => (
-                      <option key={r.role} value={r.role}>
-                        {r.defaultName} · {r.title}
-                      </option>
-                    ))}
-                  </optgroup>
-                </select>
-              </label>
-              <label className="pb-field">
-                <span>Table</span>
-                <select value={table} onChange={(e) => { setTable(e.target.value); onPick(e.target.value) }}>
-                  {datasets.map((d) => (
-                    <option key={d.name} value={d.name}>
-                      {d.name}
-                    </option>
+              {messages.length === 0 && (
+                <div className="dchat-empty">
+                  <p className="muted small">Tell {DASH.defaultName} what this dashboard should show or change. Your request, panel titles, column names and summaries are sent; raw rows never are.</p>
+                  {CHIPS.map((c) => (
+                    <button key={c} className="btn sm" onClick={() => send(c)}>
+                      {c}
+                    </button>
                   ))}
-                </select>
-              </label>
-              <label className="pb-field">
-                <span>What should the dashboard show or change?</span>
-                <textarea autoFocus rows={4} value={request} onChange={(e) => setRequest(e.target.value)} placeholder="For example: add HbA1c by age group, or remove the smoking panels. Leave empty for an overview." />
-              </label>
-              <p className="muted small">The agent gets your request, the titles of the current panels, column names, types and summary statistics. Raw rows are never sent. Strict privacy mode allows local models only.</p>
-              {error && <p className="pb-warn">{error}</p>}
-              <div className="row">
-                <button className="primary" disabled={busy || !table} onClick={() => onRun(table, request, who)}>
-                  Propose changes
+                </div>
+              )}
+              {messages.map((m) =>
+                m.from === 'user' ? (
+                  <div key={m.id} className="dchat-me">
+                    {m.text}
+                  </div>
+                ) : (
+                  <div key={m.id} className="dchat-ai">
+                    <AgentAvatar role="analyst" color={DASH.color} size={20} />
+                    <span>{m.text}</span>
+                  </div>
+                )
+              )}
+              {busy && (
+                <div className="dchat-ai">
+                  <AgentAvatar role="analyst" color={DASH.color} size={20} state="thinking" />
+                  <span className="muted">
+                    <span className="pulse-dot" /> {sec < 2 ? 'Checking the columns' : sec < 8 ? 'Designing the panels' : 'Building them from computed results'}…
+                  </span>
+                </div>
+              )}
+              {job?.error && <p className="pb-warn">{job.error}</p>}
+              {draft && (
+                <div className="dchat-card">
+                  <b>Proposal</b>
+                  {draft.panels.map((p) => (
+                    <div key={p.id} className="dchat-prev">
+                      <span className="small">{p.title}</span>
+                      <div className={`dash in-app dchat-prev-body ${dark ? 'dk' : 'lt'}`} style={vars}>
+                        <section className="card">
+                          <PanelBody panel={p} uid={`ask-${p.id}`} />
+                        </section>
+                      </div>
+                    </div>
+                  ))}
+                  {draft.remove.map((t) => (
+                    <label key={t} className="ag-check">
+                      <input type="checkbox" checked={drop.has(t)} onChange={(e) => setDrop((s) => { const n = new Set(s); e.target.checked ? n.add(t) : n.delete(t); return n })} /> Remove "{t}"
+                    </label>
+                  ))}
+                  <span className="muted small">{draft.sent}</span>
+                  <div className="row">
+                    <button className="primary" disabled={!draft.panels.length && !drop.size} onClick={() => (onApprove(draft.panels, [...drop]), onDiscard())}>
+                      Approve
+                    </button>
+                    <button onClick={onDiscard}>Reject</button>
+                  </div>
+                </div>
+              )}
+              {onUndo && !draft && !busy && (
+                <button className="btn sm dchat-undo" onClick={onUndo}>
+                  Undo the last change
                 </button>
-                <button onClick={onClose}>Cancel</button>
-              </div>
+              )}
+              <div ref={end} />
             </>
           )}
         </div>
+        {datasets.length > 0 && (
+          <form className="dchat-foot" onSubmit={(e) => (e.preventDefault(), send(text))}>
+            <textarea
+              autoFocus
+              rows={2}
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                  e.preventDefault()
+                  send(text)
+                }
+              }}
+              placeholder={`Message ${DASH.defaultName}, for example: add HbA1c by age group`}
+            />
+            <div className="dchat-bar">
+              {settings && <AgentModelPicker settings={settings} value={model} onChange={setModel} usage={null} goProviders={onClose} goModels={onClose} />}
+              <span className="grow" />
+              <button className="primary" disabled={busy || !text.trim()}>
+                Send
+              </button>
+            </div>
+          </form>
+        )}
       </div>
     </div>,
     document.body

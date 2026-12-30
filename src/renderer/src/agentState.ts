@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { ModelUsage } from '@shared/types'
+import type { ModelUsage, Settings } from '@shared/types'
+import { effectiveLocality } from '@shared/catalog'
+import { handleOf, picOf, suggestPic, type TeamPlan } from '@shared/team'
+import { visibleText } from './visibleText'
 import type { Goal, MemoryNote, SavedAgent } from '@shared/agents'
-import { agentById, agentsOf, patchAgent, type AgentLook, type AgentProject, type AgentProjectMeta, type Autonomy, type ProjectEvent, type ProjectFile, type ProjectInfo, type Proposal } from '@shared/agents'
+import { agentById, agentsOf, patchAgent, type ProjectAgent, type AgentLook, type AgentProject, type AgentProjectMeta, type Autonomy, type ProjectEvent, type ProjectFile, type ProjectInfo, type Proposal } from '@shared/agents'
 import type { Cell, ChatItem } from '@shared/types'
 import { api, errText, uid } from './api'
 
@@ -10,7 +13,7 @@ function applyEvent(p: AgentProject, e: ProjectEvent): AgentProject {
   const items = p.items
   switch (e.type) {
     case 'text-start':
-      return { ...p, items: [...items, { id: e.id, kind: 'assistant', text: '', streaming: true, agentId: p.workingAgent }] }
+      return { ...p, items: [...items, { id: e.id, kind: 'assistant', text: '', streaming: true, agentId: p.workingAgent, team: p.workingTeam }] }
     case 'delta':
       return { ...p, items: items.map((x) => (x.id === e.id ? { ...x, text: (x.text ?? '') + e.text } : x)) }
     case 'text-end':
@@ -32,8 +35,10 @@ function applyEvent(p: AgentProject, e: ProjectEvent): AgentProject {
     case 'goal':
       return { ...p, goals: (p.goals ?? []).map((g) => (g.id === e.goal.id ? e.goal : g)) }
     case 'receipt':
-      return { ...p, items: [...items, { id: uid(), kind: 'receipt', receipt: e.receipt }] }
+      return { ...p, items: [...items, { id: uid(), kind: 'receipt', receipt: e.receipt, team: p.workingTeam }] }
     case 'note':
+      // In a team, the same remark from every agent is shown once.
+      if (p.workingTeam && items.some((x) => x.kind === 'note' && x.text === e.text)) return p
       return { ...p, items: [...items, { id: uid(), kind: 'note', text: e.text }] }
     case 'error':
       return { ...p, items: [...items, { id: uid(), kind: 'error', text: e.message }] }
@@ -43,7 +48,8 @@ function applyEvent(p: AgentProject, e: ProjectEvent): AgentProject {
         items: items.map((x) => (x.streaming ? { ...x, streaming: false } : x)),
         // A change nobody answered (the run was stopped) is dropped.
         proposals: p.proposals.map((x) => (x.status === 'proposed' ? { ...x, status: 'rejected' as const } : x)),
-        workingAgent: undefined
+        workingAgent: undefined,
+        workingTeam: undefined
       }
     default:
       return p
@@ -71,6 +77,9 @@ export interface AgentsApi {
   remove: (id: string) => Promise<void>
   patch: (fn: (p: AgentProject) => AgentProject) => void
   send: (text: string, agentId?: string, aiExtra?: string) => Promise<void>
+  /** Several agents, one after another, then the PIC's final answer. */
+  sendTeam: (text: string, plan: TeamPlan, aiExtra?: string) => Promise<void>
+  setPic: (agentId: string) => void
   approvePlan: () => Promise<void>
   stop: () => void
   selectAgent: (id: string) => void
@@ -80,6 +89,11 @@ export interface AgentsApi {
   undo: (p: Proposal) => Promise<void>
   addFiles: (picks: { path: string; sheets?: string[] }[]) => Promise<void>
   removeFile: (table: string) => void
+  /**
+   * Add files to any project (not only the open one) and open it. With `join`, an agent of that role
+   * is selected, and added first if the project has none.
+   */
+  addFilesTo: (id: string, files: ProjectFile[], join?: { look: AgentLook; autonomy: Autonomy }) => Promise<void>
   /** Link a whole folder (read-only or read and write). Resolves to a message to show, if any. */
   addFolder: (access: 'read' | 'write') => Promise<void>
   setFolderAccess: (path: string, access: 'read' | 'write') => void
@@ -103,7 +117,9 @@ export interface AgentsApi {
 }
 
 /** All state of the Agent mode: the project list, the open project, and the runs in progress. */
-export function useAgents(notify: (t: string) => void): AgentsApi {
+export function useAgents(notify: (t: string) => void, settings?: Settings | null): AgentsApi {
+  const settingsRef = useRef(settings)
+  settingsRef.current = settings
   const [metas, setMetas] = useState<AgentProjectMeta[]>([])
   const [projects, setProjects] = useState<Record<string, AgentProject>>({})
   const [currentId, setCurrentId] = useState<string | null>(null)
@@ -127,6 +143,8 @@ export function useAgents(notify: (t: string) => void): AgentsApi {
   const dirty = useRef(new Set<string>())
   const projectsRef = useRef(projects)
   projectsRef.current = projects
+  /** Projects where a team is working; false once the user pressed stop. */
+  const teams = useRef(new Map<string, boolean>())
 
   const update = useCallback((id: string, fn: (p: AgentProject) => AgentProject) => {
     setProjects((all) => {
@@ -163,6 +181,8 @@ export function useAgents(notify: (t: string) => void): AgentsApi {
         if (event.type === 'status') setRunning((r) => ({ ...r, [projectId]: event.text }))
         else if (event.type === 'done')
           setRunning((r) => {
+            // Between two agents of a team the project is still busy.
+            if (teams.current.has(projectId)) return r
             const { [projectId]: _, ...rest } = r
             return rest
           })
@@ -239,6 +259,38 @@ export function useAgents(notify: (t: string) => void): AgentsApi {
     [loadInfo, refreshList]
   )
 
+  const addFilesTo = useCallback(
+    async (id: string, files: ProjectFile[], join?: { look: AgentLook; autonomy: Autonomy }): Promise<void> => {
+      const p = projectsRef.current[id] ?? (await api.getAgentProject(id))
+      if (!p) throw new Error('That project could not be opened.')
+      const taken = new Set(p.files.map((f) => f.table))
+      const fresh = files.map((f) => {
+        let table = f.table
+        for (let n = 2; taken.has(table); n++) table = `${f.table}_${n}`
+        taken.add(table)
+        return { ...f, table }
+      })
+      let next: AgentProject = { ...p, files: [...p.files, ...fresh], updatedAt: new Date().toISOString() }
+      if (join) {
+        const there = agentsOf(next).find((a) => a.look.role === join.look.role)
+        if (there) next = { ...next, activeAgent: there.id }
+        else if (agentsOf(next).length >= 5) notify(`This project already has five agents, so ${join.look.name} was not added.`)
+        else {
+          const agentId = `ag-${uid()}`
+          next = { ...next, activeAgent: agentId, extraAgents: [...(next.extraAgents ?? []), { id: agentId, ...join }] }
+          notify(`${join.look.name} joined ${next.name}.`)
+        }
+      }
+      await api.saveAgentProject(next)
+      setProjects((all) => ({ ...all, [id]: next }))
+      setPicking(false)
+      setCurrentId(id)
+      refreshList().catch(() => {})
+      await loadInfo(next)
+    },
+    [loadInfo, notify, refreshList]
+  )
+
   const removeFromLibrary = useCallback(
     async (id: string): Promise<void> => {
       const r = await api.removeAgentFromLibrary(id)
@@ -276,22 +328,30 @@ export function useAgents(notify: (t: string) => void): AgentsApi {
   const patch = useCallback((fn: (p: AgentProject) => AgentProject) => currentId && update(currentId, fn), [currentId, update])
 
   const run = useCallback(
-    async (id: string, text: string, phase: 'plan' | 'run', agentId: string, aiExtra?: string): Promise<void> => {
+    async (id: string, text: string, phase: 'plan' | 'run', agentId: string, aiExtra?: string, team?: { role: 'part' | 'final'; note?: string; first: boolean }): Promise<void> => {
       const p0 = projectsRef.current[id]
       if (!p0) return
       const withUser: AgentProject = {
         ...p0,
         planPending: false,
         workingAgent: agentId,
-        activeAgent: agentId,
-        turns: p0.turns + 1,
+        workingTeam: team?.role,
+        activeAgent: team ? p0.activeAgent : agentId,
+        turns: p0.turns + (team && !team.first ? 0 : 1),
         updatedAt: new Date().toISOString(),
-        items: [...p0.items, { id: uid(), kind: 'user', text, agentId }]
+        items: [
+          ...p0.items,
+          ...(!team || team.first ? [{ id: uid(), kind: 'user' as const, text, agentId: team ? undefined : agentId }] : []),
+          ...(team?.note ? [{ id: uid(), kind: 'note' as const, text: team.note }] : [])
+        ]
       }
-      update(id, () => withUser)
+      // The PIC may have been set a moment ago and not yet be in p0.
+      update(id, (cur) => ({ ...withUser, pic: cur.pic ?? withUser.pic }))
       setRunning((r) => ({ ...r, [id]: 'Starting' }))
       try {
-        await api.runAgentProject(withUser, aiExtra ? text + aiExtra : text, phase, agentId)
+        // In a team nobody stops to plan; a plan-first agent asks before every change instead.
+        const sent = team ? patchAgent(withUser, agentId, (a) => ({ ...a, autonomy: a.autonomy === 'plan' ? 'ask' : a.autonomy })) : withUser
+        await api.runAgentProject(sent, aiExtra ? text + aiExtra : text, phase, agentId)
       } catch (e) {
         update(id, (p) => ({ ...p, items: [...p.items, { id: uid(), kind: 'error', text: errText(e) }] }))
         setRunning((r) => {
@@ -315,13 +375,75 @@ export function useAgents(notify: (t: string) => void): AgentsApi {
     [currentId, run]
   )
 
+  const sendTeam = useCallback(
+    async (text: string, plan: TeamPlan, aiExtra?: string): Promise<void> => {
+      const id = currentId
+      const start = id ? projectsRef.current[id] : undefined
+      if (!id || !start || teams.current.has(id)) return
+      const pic = picOf(start)?.id ?? suggestPic(start, text)
+      if (!picOf(start)) update(id, (p) => ({ ...p, pic }))
+      const lead = plan.leadId ?? pic
+      const who = (agentId: string): ProjectAgent => agentById(projectsRef.current[id] ?? start, agentId)
+      const nameOf = (agentId: string): string => handleOf(who(agentId))
+      const isLocal = (agentId: string): boolean => {
+        const m = who(agentId).look.model
+        const prov = settingsRef.current?.providers.find((x) => x.id === (m?.providerId ?? settingsRef.current?.activeProviderId))
+        return !!prov && effectiveLocality(prov, m?.model ?? prov.model) === 'local'
+      }
+      const results: { agentId: string; text: string }[] = []
+      /** What earlier agents said, for the next one. A local model's words may quote rows, so a cloud model never gets them. */
+      const shared = (to: string): string =>
+        results
+          .map((r) => `${nameOf(r.agentId)}: ${isLocal(r.agentId) && !isLocal(to) ? '(not passed on: written by a model on this computer, and yours runs in the cloud)' : r.text}`)
+          .join('\n\n')
+      /** Let React apply the last events before reading the project again. */
+      const settle = (): Promise<void> => new Promise((res) => setTimeout(res, 120))
+      const step = async (agentId: string, brief: string, role: 'part' | 'final', note: string, first: boolean): Promise<void> => {
+        const before = new Set(projectsRef.current[id]?.items.map((x) => x.id))
+        await run(id, text, 'run', agentId, `${aiExtra ?? ''}\n\n${brief}`, { role, note, first })
+        await settle()
+        const said = (projectsRef.current[id]?.items ?? [])
+          .filter((x) => !before.has(x.id) && x.kind === 'assistant')
+          .map((x) => visibleText(x.text ?? '').text.trim())
+          .filter(Boolean)
+          .join('\n')
+        if (role === 'part') results.push({ agentId, text: said.slice(-1500) || '(no answer)' })
+      }
+      teams.current.set(id, true)
+      const names = plan.ids.map(nameOf).join(', ')
+      try {
+        for (let i = 0; i < plan.ids.length; i++) {
+          if (!teams.current.get(id)) return
+          const a = plan.ids[i]
+          const before = plan.inOrder && results.length ? `\nResults so far:\n${shared(a)}` : ''
+          const brief = `[Team task. You are ${nameOf(a)}, agent ${i + 1} of ${plan.ids.length} called in this message (${names}). ${plan.inOrder ? 'They work in order: do only the part meant for you, starting from the results so far.' : 'Each answers on its own: give your own view from your role.'} Report briefly; ${nameOf(lead)} will write the final answer.${before}]`
+          await step(a, brief, 'part', `${nameOf(a)} is working (${i + 1} of ${plan.ids.length}${i === 0 ? `, ${nameOf(lead)} answers at the end` : ''}).`, i === 0)
+        }
+        if (!teams.current.get(id)) return
+        const brief = `[You are the PIC (person in charge) of this team task. Write the one final answer the user reads. Use the results below, remove repeats, say plainly where the agents disagreed and which view you chose and why, and list any change still waiting for the user's approval. Do not run code or change files.\n${shared(lead)}]`
+        await step(lead, brief, 'final', `${nameOf(lead)} is writing the final answer.`, false)
+      } finally {
+        teams.current.delete(id)
+        setRunning((r) => {
+          const { [id]: _, ...rest } = r
+          return rest
+        })
+      }
+    },
+    [currentId, run, update]
+  )
+
+  const setPic = useCallback((agentId: string) => currentId && update(currentId, (p) => ({ ...p, pic: agentId })), [currentId, update])
+
   const approvePlan = useCallback(async (): Promise<void> => {
     const p = currentId ? projectsRef.current[currentId] : undefined
     if (currentId && p) await run(currentId, 'Plan approved. Carry it out, one step at a time.', 'run', agentById(p, p.activeAgent).id)
   }, [currentId, run])
 
   const stop = useCallback(() => {
-    if (currentId) api.cancelAgentProject(currentId)
+    if (!currentId) return
+    if (teams.current.has(currentId)) teams.current.set(currentId, false)
+    api.cancelAgentProject(currentId)
   }, [currentId])
 
   const selectAgent = useCallback((id: string) => currentId && update(currentId, (p) => ({ ...p, activeAgent: id })), [currentId, update])
@@ -578,7 +700,7 @@ export function useAgents(notify: (t: string) => void): AgentsApi {
     decide,
     undo,
     addFiles,
-    removeFile,
+    addFilesTo, sendTeam, setPic, removeFile,
     addFolder,
     setFolderAccess,
     removeFolder,

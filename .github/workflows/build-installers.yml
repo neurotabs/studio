@@ -1,0 +1,49 @@
+name: Build Mac and Linux installers
+
+# The Windows installer is built on the developer's computer (npm run dist). macOS installers can
+# only be built on a Mac, so these two run here. Run by hand from the Actions tab.
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Release to upload the installers to (leave empty to only keep them as artifacts)'
+        required: false
+        default: ''
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            args: --mac dmg --arm64 --x64
+          - os: ubuntu-latest
+            args: --linux AppImage --x64
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx electron-vite build
+      - run: npx electron-builder ${{ matrix.args }} --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installers-${{ matrix.os }}
+          path: |
+            dist/*.dmg
+            dist/*.AppImage
+      - name: Upload to the release
+        if: inputs.release_tag != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release_tag }}
+        run: |
+          shopt -s nullglob
+          gh release upload "$TAG" dist/*.dmg dist/*.AppImage --clobber

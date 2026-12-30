@@ -6,7 +6,7 @@ import { Notebook } from '../components/Notebook'
 import { ConnectorMenu } from '../components/ConnectorMenu'
 import { ModelPicker } from '../components/ModelPicker'
 import { DataPicker } from '../components/DataPicker'
-import {
+import { ISearch,
   IArrowUp, IBook, IClose, IDownload, IFile, IFolder, IGroups, INodes, IPlus, IPulse, IRefresh, IShield, ISpark, IStop, ITable, ITarget
 } from '../components/Icons'
 import { Markdown } from '../components/Markdown'
@@ -14,6 +14,8 @@ import { ReceiptChip } from '../components/ReceiptChip'
 import { StepCard } from '../components/StepCard'
 
 interface Props {
+  /** Open the dataset finder, carrying over what was typed. */
+  onFindData: (q: string) => void
   title: string
   onRename: (title: string) => void
   settings: Settings
@@ -436,6 +438,10 @@ export function Analyst(p: Props): JSX.Element {
               {p.datasets.length > 0 && (
                 <DataPicker scope={scope} groups={groups} singles={singles} setActive={p.setActiveDs} onOpenTable={() => p.onOpenData()} onOpenFolder={p.onOpenFolder} />
               )}
+              <button type="button" className="mpick-btn" onClick={() => p.onFindData(q.trim())} title="Find a public dataset">
+                <ISearch size={12} />
+                <span className="mpick-label">Find datasets</span>
+              </button>
               <button
                 type="button"
                 className={`mpick-btn ds-toggle ${p.dsMode ? 'on' : ''}`}

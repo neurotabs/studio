@@ -10,6 +10,7 @@ import { IBot, IChat, IChevron, IClose, IFolder, IGear, IGrid, IPlus, ISearch, I
 import { AgentAvatar } from './components/AgentAvatar'
 import { useAgents } from './agentState'
 import { AgentsView } from './views/Agents'
+import { FinderView } from './views/Finder'
 import { lookTitle, roleInfo } from '@shared/agents'
 import { applyAppearance } from './appearance'
 import { OpenDataMenu } from './components/OpenDataMenu'
@@ -27,12 +28,13 @@ import { AppearanceView } from './views/Appearance'
 import { Providers } from './views/Providers'
 import { SettingsView } from './views/Settings'
 
-type View = 'analyst' | 'data' | 'dashboards' | 'lumi' | 'connectors' | 'providers' | 'models' | 'appearance' | 'privacy' | 'settings' | 'statement'
+type View = 'analyst' | 'data' | 'dashboards' | 'finder' | 'lumi' | 'connectors' | 'providers' | 'models' | 'appearance' | 'privacy' | 'settings' | 'statement'
 
 const NAV: { id: View; label: string; Icon: (p: { size?: number }) => JSX.Element; soon?: boolean }[] = [
   { id: 'analyst', label: 'Analyst', Icon: IChat },
   { id: 'data', label: 'Data', Icon: ITable },
   { id: 'dashboards', label: 'Dashboards', Icon: IGrid },
+  { id: 'finder', label: 'Find datasets', Icon: ISearch },
   { id: 'lumi', label: 'NeuroTabs Lab', Icon: ISpark, soon: true },
 ]
 
@@ -118,7 +120,7 @@ export default function App(): JSX.Element {
     toastTimer.current = window.setTimeout(() => setToast(null), 5000)
   }, [])
 
-  const ag = useAgents(notify)
+  const ag = useAgents(notify, settings)
 
   const updateSession = useCallback((id: string, fn: (s: Session) => Session) => {
     setSessions((all) => {
@@ -218,6 +220,7 @@ export default function App(): JSX.Element {
     [updateSession, refreshDatasets]
   )
 
+  const [finderQuery, setFinderQuery] = useState('')
   const chooseMode = useCallback(
     (m: 'chat' | 'agent') => {
       setModeState(m)
@@ -463,6 +466,17 @@ export default function App(): JSX.Element {
     }
   }
 
+  /** A dataset from the finder: attach it, then work on it with Lamda (or in the chosen project). */
+  const useDataset = async (path: string, projectId: string | null, title: string): Promise<void> => {
+    const files = await api.attachAgentFiles([{ path }])
+    chooseMode('agent')
+    setView('analyst')
+    const ds = roleInfo('scientist')
+    const lamda = { role: ds.role, name: ds.defaultName, color: ds.color, tone: 'friendly' as const }
+    if (projectId) await ag.addFilesTo(projectId, files, { look: lamda, autonomy: ds.autonomy })
+    else await ag.create(lamda, ds.autonomy, files, title.slice(0, 60))
+  }
+
   const provider = settings?.providers.find((p) => p.id === settings.activeProviderId)
   const activeLocality = provider ? effectiveLocality(provider, provider.model) : 'cloud'
   const kernelOk = kernelInfo.startsWith('Python')
@@ -480,7 +494,7 @@ export default function App(): JSX.Element {
           <img className="logo" src={logo} alt="" />
           <div>
             <div className="brand-name">NeuroTabs Studio</div>
-            <div className="brand-sub">private data analyst</div>
+            <div className="brand-sub">private data workspace</div>
           </div>
         </div>
         <div className="mode-toggle" role="tablist" aria-label="Mode">
@@ -709,6 +723,10 @@ export default function App(): JSX.Element {
               onRunCell={runCell}
               onOpenData={openData}
               onOpenFolder={openFolder}
+              onFindData={(q) => {
+                setFinderQuery(q)
+                setView('finder')
+              }}
               folders={folders}
               onCancel={() => api.cancelAgent(currentId)}
               onRestartKernel={() =>
@@ -731,7 +749,8 @@ export default function App(): JSX.Element {
             />
           )}
           {view === 'data' && <DataView datasets={datasets} folders={folders} onOpen={openData} onOpenFolder={openFolder} onClose={closeData} loading={loadingData} />}
-          {view === 'dashboards' && <DashboardsView datasets={datasets} activeDs={activeDs} setActiveDs={setActiveDs} notify={notify} goData={() => setView('data')} />}
+          {view === 'dashboards' && <DashboardsView settings={settings} datasets={datasets} activeDs={activeDs} setActiveDs={setActiveDs} notify={notify} goData={() => setView('data')} />}
+          {view === 'finder' && settings && <FinderView settings={settings} query={finderQuery} setQuery={setFinderQuery} projects={ag.metas} onUse={useDataset} />}
           {view === 'lumi' && <LumiLab datasets={datasets} />}
           {view === 'connectors' && <ConnectorsView />}
           {view === 'statement' && (

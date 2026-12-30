@@ -8,6 +8,7 @@ import { audit, auditFolder, readAudit } from './audit'
 import { kernel } from './kernel'
 import { cancelRun, runAgent } from './orchestrator'
 import { cancelProject, decideProposal, runProject, type GoalRun } from './agentRunner'
+import { cancelDownload, chosenFolder, datasetDetails, downloadDataset, parquetReady, searchDatasets, setFolder } from './datasetFinder'
 import { deleteSavedAgent, libraryUsage, listLibrary, saveToLibrary } from './agentLibrary'
 import { attachFiles, attachFolder, scanFolder, deleteProject, getProject, listProjects, prepareProject, saveProject, searchProjects, sheetsOf, undoProposal } from './agentProjects'
 import { agentById, MAIN_AGENT, type SavedAgent, type AgentProject, type ProjectEvent, type Proposal } from '../shared/agents'
@@ -38,6 +39,15 @@ function applyTheme(): void {
   win?.setBackgroundColor(dark ? '#121212' : '#fafafa')
 }
 nativeTheme.on('updated', applyTheme)
+
+// An app opened from the Mac Dock does not get the terminal's PATH, so Python, Ollama and Claude Code
+// would not be found. Add the usual install places.
+if (process.platform !== 'win32') {
+  const usual = ['/opt/homebrew/bin', '/usr/local/bin']
+  const path = (process.env.PATH ?? '').split(':')
+  const extra = [...usual, `${process.env.HOME}/.local/bin`].filter((d) => !path.includes(d))
+  process.env.PATH = (process.platform === 'darwin' ? [...extra, ...path] : [...path, ...extra]).join(':')
+}
 
 // A stray error in one feature must not take the whole app down: log it and carry on.
 process.on('uncaughtException', (e) => console.error('uncaughtException', e))
@@ -241,6 +251,18 @@ ipcMain.handle('agents:delete', (_e, id: string) => {
   deleteProject(id)
   return listProjects()
 })
+ipcMain.handle('finder:search', (_e, q: string) => searchDatasets(q))
+ipcMain.handle('finder:details', (_e, key: string) => datasetDetails(key))
+ipcMain.handle('finder:download', (_e, key: string, file: string) => downloadDataset(key, file, (done, total) => win?.webContents.send('finder:progress', { done, total })))
+ipcMain.handle('finder:cancel', () => cancelDownload())
+ipcMain.handle('finder:folder', () => chosenFolder() ?? null)
+ipcMain.handle('finder:pickFolder', async () => {
+  const r = await dialog.showOpenDialog(win!, { title: 'Where should datasets be saved?', properties: ['openDirectory', 'createDirectory'], defaultPath: chosenFolder() })
+  if (!r.canceled && r.filePaths[0]) setFolder(r.filePaths[0])
+  return chosenFolder() ?? null
+})
+ipcMain.handle('finder:defaultFolder', () => setFolder(undefined))
+ipcMain.handle('finder:parquetReady', () => parquetReady())
 ipcMain.handle('agents:pickFiles', async () => {
   const r = await dialog.showOpenDialog(win!, {
     title: 'Attach tables to this project',
@@ -298,7 +320,7 @@ ipcMain.handle('dash:delete', (_e, id: string) => {
 })
 ipcMain.handle('dash:panel', (_e, type: PanelType, spec: PanelSpec) => computePanel(type, spec))
 ipcMain.handle('dash:refresh', (_e, d: Dashboard) => refreshDashboard(d))
-ipcMain.handle('dash:suggest', (_e, table: string, request: string, agent?: { role: string; name: string }, existing?: string[]) => suggestPanels(table, request, agent, existing))
+ipcMain.handle('dash:suggest', (_e, table: string, request: string, agent?: Parameters<typeof suggestPanels>[2], existing?: string[], history?: Parameters<typeof suggestPanels>[4]) => suggestPanels(table, request, agent, existing, history))
 ipcMain.handle('dash:export', async (_e, d: Dashboard, format: DashFormat) => {
   const label = { html: 'Web page', pdf: 'PDF document', png: 'PNG image' }[format]
   const base = (d.title || 'dashboard').replace(/[^\w.-]+/g, '_').slice(0, 60) || 'dashboard'

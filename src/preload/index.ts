@@ -72,6 +72,16 @@ const api = {
   undoProposal: (projectId: string, p: unknown) => invoke('agents:undo', projectId, p),
   onProjectEvent: (cb: (e: { projectId: string; event: unknown }) => void) => on('agents:event', cb),
 
+  searchDatasets: (q: string) => invoke('finder:search', q),
+  datasetDetails: (key: string) => invoke('finder:details', key),
+  downloadDataset: (key: string, file: string) => invoke('finder:download', key, file),
+  cancelDownload: () => invoke('finder:cancel'),
+  downloadFolder: () => invoke('finder:folder'),
+  pickDownloadFolder: () => invoke('finder:pickFolder'),
+  useDefaultDownloadFolder: () => invoke('finder:defaultFolder'),
+  parquetReady: () => invoke('finder:parquetReady'),
+  onDownloadProgress: (cb: (p: unknown) => void) => on('finder:progress', cb),
+
   listSessions: () => invoke('sessions:list'),
   getSession: (id: string) => invoke('sessions:get', id),
   saveSession: (s: unknown) => invoke('sessions:save', s),
@@ -85,7 +95,7 @@ const api = {
   deleteDashboard: (id: string) => invoke('dash:delete', id),
   computePanel: (type: string, spec: unknown) => invoke('dash:panel', type, spec),
   refreshDashboard: (d: unknown) => invoke('dash:refresh', d),
-  suggestPanels: (table: string, request: string, agent?: unknown, existing?: string[]) => invoke('dash:suggest', table, request, agent, existing),
+  suggestPanels: (table: string, request: string, agent?: unknown, existing?: string[], history?: unknown) => invoke('dash:suggest', table, request, agent, existing, history),
   exportDashboard: (d: unknown, format: string) => invoke('dash:export', d, format),
   revealFile: (path: string) => invoke('shell:reveal', path),
 

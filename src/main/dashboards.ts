@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { join } from 'path'
-import { roleInfo, type AgentModel, type AgentRole } from '../shared/agents'
+import { roleInfo, type AgentModel } from '../shared/agents'
 import { effectiveLocality } from '../shared/catalog'
 import { newPanel, typeInfo } from '../shared/dashPage'
 import type { Dashboard, DashboardMeta, DashSuggestResult, DatasetProfile, Panel, PanelAgg, PanelSpec, PanelType } from '../shared/types'
@@ -100,7 +100,8 @@ Rules:
 - line, area: x = a date or numeric column; y with agg. hist: x = a numeric column. heat: x and y.
 - table: optional by (a category) and cols (columns to summarise).
 - Start with two to four number panels, then charts. Leave out keys a type does not need.
-- If the dashboard already has panels (listed below) do not repeat them. To remove some, reply with an object instead: {"panels": [ ...new panels, may be empty ], "remove": ["exact title of an existing panel"]}.`
+- If the dashboard already has panels (listed below) do not repeat them. To remove some, reply with an object instead: {"panels": [ ...new panels, may be empty ], "remove": ["exact title of an existing panel"]}.
+- You only build and explain dashboards. In that object form you may add "note": one or two plain sentences to the user. Use it to answer a question about the dashboard, to ask what you need to know, or, for work outside dashboards (prediction, cleaning files, literature), to say it is outside your job here and suggest opening an agent project, with "panels": []. Never state numbers you were not given.`
 
 type DashAgent = { role: string; name: string; model?: AgentModel }
 
@@ -137,9 +138,10 @@ function cleanSpec(raw: any, prof: DatasetProfile): { type: PanelType; spec: Pan
   return { type, spec, title: typeof raw.title === 'string' ? raw.title.slice(0, 80) : '' }
 }
 
-export async function suggestPanels(table: string, request: string, agent?: DashAgent, existing: string[] = []): Promise<DashSuggestResult> {
+export async function suggestPanels(table: string, request: string, agent?: DashAgent, existing: string[] = [], history: { from: 'user' | 'dash'; text: string }[] = []): Promise<DashSuggestResult> {
   const { provider, locality } = pickProvider(agent?.model)
-  const who = agent?.role ? roleInfo(agent.role as AgentRole) : roleInfo('analyst')
+  // The dashboard always delegates to Dash; only Dash's model is the user's choice.
+  const who = roleInfo('analyst')
   const prof = (await kernel.datasets()).find((p) => p.name === table)
   if (!prof) throw new Error(`The table "${table}" is not open. Open it in Data first.`)
   const ctxTokens = locality === 'local' ? 4096 : 128000
@@ -147,6 +149,7 @@ export async function suggestPanels(table: string, request: string, agent?: Dash
   const schema = schemaContext([prof], locality, Math.min(30000, Math.max(800, budget - SUGGEST_PROMPT.length - 600)))
   const messages: ChatMsg[] = [
     { role: 'system', content: `You are an AI ${who.title} agent in NeuroTabs Studio. ${who.prompt}\n\n${SUGGEST_PROMPT}\n\nExisting panels on this dashboard: ${existing.length ? existing.slice(0, 30).map((t) => `"${t}"`).join(', ') : '(none)'}\n\nTable\n${schema}` },
+    ...history.slice(-6).map((h): ChatMsg => ({ role: h.from === 'user' ? 'user' : 'assistant', content: String(h.text).slice(0, 400) })),
     { role: 'user', content: request.trim().slice(0, 600) || 'Propose a good overview dashboard of this table.' }
   ]
   audit({ kind: 'llm-request', provider: provider.name, locality, detail: { model: provider.model, purpose: 'dashboard panels', dataset: table, messages } })
@@ -154,12 +157,14 @@ export async function suggestPanels(table: string, request: string, agent?: Dash
   audit({ kind: 'llm-response', provider: provider.name, locality, detail: reply })
   let items: unknown[] = []
   let remove: string[] = []
+  let note = ''
   try {
     const o = reply.indexOf('{')
     const a = reply.indexOf('[')
     if (o >= 0 && (a < 0 || o < a)) {
       const obj = JSON.parse(reply.slice(o, reply.lastIndexOf('}') + 1))
       items = Array.isArray(obj.panels) ? obj.panels : []
+      note = typeof obj.note === 'string' ? obj.note.slice(0, 600) : ''
       remove = (Array.isArray(obj.remove) ? obj.remove : []).filter((t: unknown): t is string => typeof t === 'string' && existing.includes(t)).slice(0, 10)
     } else {
       items = JSON.parse(reply.slice(a, reply.lastIndexOf(']') + 1))
@@ -185,7 +190,8 @@ export async function suggestPanels(table: string, request: string, agent?: Dash
   return {
     panels,
     remove,
-    agent: { name: agent?.name || who.defaultName, role: who.role },
+    agent: { name: who.defaultName, role: who.role },
+    note,
     skipped,
     sent: `Asked ${provider.name} (${locality}). Sent: your request, column names, types and summary statistics. Not sent: raw rows.`
   }
