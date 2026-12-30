@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img alt="Platform: Windows" src="https://img.shields.io/badge/platform-Windows-1f5fe0">
+  <img alt="Platform: Windows, macOS, Linux" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-1f5fe0">
   <img alt="Electron" src="https://img.shields.io/badge/Electron-38-1f5fe0">
   <img alt="Python 3.9+" src="https://img.shields.io/badge/Python-3.9%2B-1f5fe0">
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-1f5fe0"></a>
@@ -93,6 +93,10 @@ MLDS (ranking synthetic data generators) is coming soon, after its paper is publ
 ### Windows installer
 
 Download `NeuroTabs-Studio-Setup-<version>.exe` from the [Releases page](https://github.com/neurotabs/studio/releases) and run it. The installer is **not code-signed** yet, so Windows SmartScreen may show "Windows protected your PC": choose **More info → Run anyway**.
+
+### Mac and Linux
+
+Download the `.dmg` (Apple chip: `mac-arm64`, Intel: `mac-x64`) or the Linux `.AppImage` from the same [Releases page](https://github.com/neurotabs/studio/releases), and follow the steps there. These builds are new, unsigned and not yet tested on those systems.
 
 You also need **Python 3.9 or newer** ([python.org](https://www.python.org/downloads/)). On first launch the app checks Python and offers to install the analysis packages (pandas, NumPy, Matplotlib, SciPy, scikit-learn; optional openpyxl and PyArrow).
 
@@ -181,7 +185,6 @@ npm run dist
 
 - **Lumi** (in research): cohort augmentation and patient simulation, with a Validator scorecard.
 - **Artifacts**: a place to store and share your generated synthetic data.
-- macOS and Linux installers.
 - **Database connectors**: analyse tables straight from local databases such as MySQL and PostgreSQL.
 - **More connectors** for biomedical data: language, imaging and signals, omics and molecular sequences.
 - Teams (sign-in, shared analyses, team privacy policy).
