@@ -184,7 +184,7 @@ npm run dist
 
 ## Roadmap
 
-- **Lumi** (in research): cohort augmentation and patient simulation, with a Validator scorecard.
+- **Tabular foundation model** (in research): cohort augmentation and patient simulation, with a Validator scorecard.
 - **Artifacts**: a place to store and share your generated synthetic data.
 - **Database connectors**: analyse tables straight from local databases such as MySQL and PostgreSQL.
 - **More connectors** for biomedical data: language, imaging and signals, omics and molecular sequences.
