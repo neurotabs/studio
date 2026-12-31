@@ -33,7 +33,7 @@
 - **Data Science mode.** Prediction with leakage checks and honest limits. See [Data Science mode](#data-science-mode).
 - **Dashboards.** Build charts and export them. See [Dashboards](#dashboards).
 - **Any AI model.** Local (Ollama, LM Studio), cloud (Gemini, OpenAI, DeepSeek and others) or Claude Code.
-- **Connectors.** Local specialist models: TabPFN, MedGemma, scGPT and [Synapse](https://github.com/neurotabs/synapse).
+- **Connectors.** Local specialist models: TabPFN, MedGemma, scGPT, [Synapse](https://github.com/neurotabs/synapse) and [MLDS](https://github.com/neurotabs/MLDS).
 
 ## Find datasets
 
@@ -85,8 +85,9 @@ Switch to **Agent mode** to add formulas, clean columns or make summary tables.
 | MedGemma (Google HAI-DEF) | Reads a free-text column and adds structured columns; local server only | Health AI Developer Foundations Terms of Use |
 | scGPT (Bo Wang lab) | Embeds single cells from an `.h5ad` file | See the scGPT repository |
 | Synapse | Trains a local CTGAN, TVAE or Gaussian copula, samples synthetic rows, scores fidelity, utility, privacy and leakage | MIT |
+| [MLDS](https://github.com/neurotabs/MLDS) | Ranks synthetic datasets on real test rows and builds a balanced training set from the best | Apache 2.0 |
 
-MLDS (ranking synthetic data generators) is coming soon, after its paper is published. Each connector is off until you accept its terms and switch it on. Check each model's licence before commercial use.
+Each connector is off until you accept its terms and switch it on. Check each model's licence before commercial use.
 
 ## Install
 

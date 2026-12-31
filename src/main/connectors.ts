@@ -14,8 +14,11 @@ import { dataDir, loadSettings, updateSettings } from './store'
  * synthetic data: Synapse generates it, MLDS ranks generators and builds a balanced training set.
  */
 
-/** MLDS is shown as "coming soon" until its paper is published. Set to true to release it. */
-export const MLDS_RELEASED = false
+/** Set to false to take MLDS out of the app again. */
+export const MLDS_RELEASED = true
+/** Where MLDS is downloaded from. The only place to change when the repository moves. */
+const MLDS_REPO = 'neurotabs/MLDS'
+const MLDS_URL = `https://github.com/${MLDS_REPO}`
 
 const DEFAULTS: ConnectorsConfig = {
   tabpfn: { enabled: false, acceptedTerms: false },
@@ -78,15 +81,15 @@ const CATALOG: Record<ConnectorId, Omit<ConnectorInfo, 'config' | 'checks' | 'mi
   mlds: {
     id: 'mlds',
     name: 'MLDS',
-    vendor: 'NeuroTabs (neurotabs/MLDS)',
+    vendor: `NeuroTabs (${MLDS_REPO})`,
     tagline:
       'Ensemble synthetic data selection: ranks synthetic datasets by how much they help a panel of classifiers on real test rows (F1, AUC, G-Mean), then builds a balanced training set from the best generators with Balanced Union Sampling.',
     input: 'The real table, an outcome column, and two or more synthetic tables with the same columns (for example from Synapse)',
     output: 'A ranking of generators with their gain over real-only training (aggregates); the balanced training set stays in the notebook',
     callAs: 'nt.mlds_select(train, {"CTGAN": syn_ctgan, "TVAE": syn_tvae}, outcome="outcome", test=test, top_k=2)',
     licence: 'Apache License 2.0. Research software: rankings on small test sets are noisy.',
-    licenceUrl: 'https://github.com/neurotabs/MLDS/blob/main/LICENSE',
-    homepage: 'https://github.com/neurotabs/MLDS'
+    licenceUrl: `${MLDS_URL}/blob/main/LICENSE`,
+    homepage: MLDS_URL
   }
 }
 
@@ -220,7 +223,7 @@ export async function connectorInfo(): Promise<ConnectorInfo[]> {
     out.push({ ...CATALOG.synapse, config: cfg.synapse, checks, missingPackages: missing, ready: checks.every((c) => c.ok) })
   }
 
-  // MLDS (hidden until its paper is published)
+  // MLDS
   if (MLDS_RELEASED) {
     const dir = cfg.mlds.repoDir ?? ''
     const folderOk = Boolean(dir) && existsSync(join(dir, 'synthselector', 'balanced_union_sampling.py'))
@@ -276,7 +279,7 @@ export async function installConnector(id: ConnectorId, onLog: (line: string) =>
     const marker = ['synthselector', 'balanced_union_sampling.py']
     if (!info.checks[0].ok && !(cfg.repoDir && existsSync(join(cfg.repoDir, ...marker)))) {
       const dest = join(dataDir(), 'connectors', 'mlds')
-      if (!existsSync(join(dest, ...marker)) && !(await gitClone('https://github.com/neurotabs/MLDS.git', dest, onLog))) return false
+      if (!existsSync(join(dest, ...marker)) && !(await gitClone(`${MLDS_URL}.git`, dest, onLog))) return false
       const all = connectorsConfig()
       all.mlds = { ...all.mlds, repoDir: dest }
       updateSettings({ connectors: all })

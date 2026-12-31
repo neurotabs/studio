@@ -204,7 +204,6 @@ const META: Record<ConnectorId, { short: string; category: Category }> = {
 
 /** Planned connectors (lumi/Model Connectors.md). Shown so users see the roadmap; not usable yet. */
 const PLANNED: { name: string; vendor: string; short: string; category: Category; mark: string }[] = [
-  { name: 'MLDS', vendor: 'NeuroTabs', short: 'Rank synthetic data generators and build a balanced training set', category: 'tables', mark: 'ML' },
   { name: 'AlphaGenome', vendor: 'Google DeepMind', short: 'Variant effect scores added as columns', category: 'omics', mark: 'AG' },
   { name: 'Geneformer', vendor: 'Theodoris lab', short: 'Single-cell embeddings and in silico perturbation', category: 'omics', mark: 'Gf' },
   { name: 'ESM', vendor: 'EvolutionaryScale', short: 'Protein embeddings as features', category: 'omics', mark: 'ES' },
