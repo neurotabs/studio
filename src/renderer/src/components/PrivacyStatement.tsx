@@ -126,9 +126,9 @@ export function PrivacyStatement(): JSX.Element {
       </ul>
       <p>There is no telemetry, advertising, tracking or crash reporting.</p>
 
-      <h3>6. Generated data and Lumi</h3>
+      <h3>6. Generated data</h3>
       <p>
-        Cohort augmentation and patient simulation with the Lumi model are coming soon. When available, they will run on your
+        Cohort augmentation and patient simulation with our tabular foundation model are coming soon. When available, they will run on your
         computer, and every generated table will be labelled: "Model-generated. Not a prediction for any real patient. Not
         clinical evidence." Your data will not be used to train shared models.
       </p>

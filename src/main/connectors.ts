@@ -33,7 +33,7 @@ const CATALOG: Record<ConnectorId, Omit<ConnectorInfo, 'config' | 'checks' | 'mi
     id: 'tabpfn',
     name: 'TabPFN',
     vendor: 'Prior Labs',
-    tagline: 'Tabular foundation model: strong predictions on small and medium tables without tuning. A second opinion next to Lumi.',
+    tagline: 'Tabular foundation model: strong predictions on small and medium tables without tuning. A second opinion on your own analysis.',
     input: 'A table with an outcome column',
     output: 'Hold-out performance vs a logistic or linear baseline (aggregates)',
     callAs: 'nt.tabpfn(df, outcome)',

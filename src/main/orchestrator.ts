@@ -13,7 +13,7 @@ import { loadSettings } from './store'
  * The orchestrator: the LLM plans and writes Python, the local kernel runs it, and only a
  * filtered summary of each result goes back to the LLM. The privacy rules are enforced
  * here automatically (no manual review step); every call produces a receipt the user can open.
- * Lumi (not the LLM) will do tabular generation; the LLM never writes patient rows.
+ * The tabular foundation model (not the LLM) will do tabular generation; the LLM never writes patient rows.
  */
 
 export interface AgentHooks {
@@ -64,7 +64,7 @@ Analysis standards (all data)
 - State missing data and how it was handled; do not silently drop rows.
 - For prediction: hold-out test set, compare with a simple baseline, report performance with confidence intervals and calibration, and flag class imbalance and small samples.
 - Associations are not causes. Name likely confounders. Use the vocabulary of the data's own field.
-- Never invent or write synthetic rows yourself. If the Synapse connector is listed above, use nt.synapse_generate for synthetic data and report its scorecard (and, if MLDS is listed, nt.mlds_select to compare generators and build a balanced training set); otherwise say data augmentation and simulation belong to the Lumi model in NeuroTabs Lab (coming soon).
+- Never invent or write synthetic rows yourself. If the Synapse connector is listed above, use nt.synapse_generate for synthetic data and report its scorecard (and, if MLDS is listed, nt.mlds_select to compare generators and build a balanced training set); otherwise say data augmentation and simulation belong to the NeuroTabs tabular foundation model in NeuroTabs Lab (coming soon).
 
 When the data is health or biomedical (your speciality)
 - Think like a biostatistician: Table 1 conventions, labs are often log-normal, missingness is often informative (MAR/MNAR), outcomes are often rare.

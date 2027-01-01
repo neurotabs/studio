@@ -280,7 +280,7 @@ export function Analyst(p: Props): JSX.Element {
                     : 'Ask in plain language. The AI plans the analysis, your computer runs it, and every result comes with the code that made it.'}
                 </p>
                 <div className="hero-special">
-                  Works with any table · Specialised in <b>health & biomedical data</b> with Lumi
+                  Works with any table · Specialised in <b>health & biomedical data</b>
                 </div>
 
                 {!scope ? (
@@ -343,12 +343,12 @@ export function Analyst(p: Props): JSX.Element {
                       style={{ animationDelay: `${60 + i * 35}ms` }}
                       disabled={f.soon || !scope || !provider || busy}
                       onClick={() => f.prompt && send(f.prompt)}
-                      title={f.soon ? 'Runs on the Lumi model, still in research' : f.prompt}
+                      title={f.soon ? 'Runs on our tabular foundation model, still in research' : f.prompt}
                     >
                       <span className="flow-icon">
                         <f.Icon size={17} />
                       </span>
-                      {f.soon && <span className="soon flow-soon">Lumi · soon</span>}
+                      {f.soon && <span className="soon flow-soon">soon</span>}
                       <span className="flow-title">{f.title}</span>
                       <span className="flow-sub">{f.sub}</span>
                     </button>

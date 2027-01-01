@@ -151,7 +151,7 @@ export function SettingsView({ settings, setSettings, goProviders, goModels, goA
         <div className="grow">
           <div className="set-title">NeuroTabs Studio 0.1.0</div>
           <div className="muted small">
-            Private, local-first data analyst for any table, specialised in health and biomedical data. Lumi, the NeuroTabs tabular model for biomedical data, is in the research stage.
+            Private, local-first data analyst for any table, specialised in health and biomedical data. The NeuroTabs tabular foundation model for biomedical data is in the research stage.
           </div>
         </div>
         <button className="btn ghost sm" onClick={() => api.openExternal('https://neurotabs.github.io/')}>

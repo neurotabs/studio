@@ -128,7 +128,7 @@ export async function detectProviders(): Promise<DetectedProvider[]> {
     found.push({
       kind: 'folder',
       label: 'Hugging Face cache',
-      detail: `${hf.chat.length} other model(s), ${hf.tabular.length} tabular model(s) (tabular models are for Lumi, not chat)`,
+      detail: `${hf.chat.length} other model(s), ${hf.tabular.length} tabular model(s) (tabular models are not for chat)`,
       locality: 'local',
       models: [...hf.tabular.map((m) => `[tabular] ${m}`), ...hf.chat]
     })

@@ -2,7 +2,7 @@
   "name": "neurotabs-studio",
   "productName": "NeuroTabs Studio",
   "version": "0.1.0",
-  "description": "Private, local-first AI data analyst, specialised in health and biomedical data with the Lumi model. LLM orchestrates, analysis runs on your machine.",
+  "description": "Private, local-first AI data analyst, specialised in health and biomedical data. LLM orchestrates, analysis runs on your machine.",
   "main": "./out/main/index.js",
   "license": "MIT",
   "private": true,
