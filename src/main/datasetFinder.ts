@@ -1,7 +1,7 @@
 import { execFile } from 'child_process'
 import { createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'fs'
 import { basename, extname, join } from 'path'
-import { MAX_DOWNLOAD_BYTES, SOURCE_LABEL, type FinderDetail, type FinderDownload, type FinderResult, type FinderSearch } from '../shared/finder'
+import { MAX_DOWNLOAD_BYTES, SOURCE_LABEL, type FinderDetail, type FinderDownload, type FinderResult, type FinderSearch, type FinderSource, type SavedDataset } from '../shared/finder'
 import { topicOf } from '../shared/finderTopics'
 import { audit } from './audit'
 import { CATALOG, catalogResult } from './finderCatalog'
@@ -151,7 +151,7 @@ async function searchZenodo(ws: string[]): Promise<FinderResult[]> {
   return j.hits.hits.map(zenodoResult)
 }
 
-export async function searchDatasets(query: string): Promise<FinderSearch> {
+export async function searchDatasets(query: string, onSource?: (source: FinderSource, results: FinderResult[], ok: boolean) => void): Promise<FinderSearch> {
   assertOnline()
   const q = query.slice(0, 200)
   const ws = words(q)
@@ -167,7 +167,19 @@ export async function searchDatasets(query: string): Promise<FinderSearch> {
     ['hf', searchHf],
     ['zenodo', searchZenodo]
   ] as const
-  const settled = await Promise.allSettled(sources.map(([, fn]) => fn(ws)))
+  onSource?.('curated', mine, true)
+  // Each source is reported as soon as it answers, so a slow one does not hold up the rest.
+  const settled = await Promise.allSettled(
+    sources.map(([name, fn]) =>
+      fn(ws).then(
+        (found) => (onSource?.(name, found, true), found),
+        (e) => {
+          onSource?.(name, [], false)
+          throw e
+        }
+      )
+    )
+  )
   const failed: string[] = []
   const lists = settled.map((r, i) => {
     if (r.status === 'fulfilled') return r.value
@@ -304,6 +316,32 @@ export async function datasetDetails(key: string): Promise<FinderDetail> {
     )
   }
   throw new Error('Unknown dataset')
+}
+
+// ---------------------------------------------------------------- bookmarks
+
+const saved = (): string => join(dataDir(), 'bookmarks.json')
+
+export function bookmarks(): SavedDataset[] {
+  try {
+    const list = JSON.parse(readFileSync(saved(), 'utf8'))
+    return Array.isArray(list) ? list : []
+  } catch {
+    return []
+  }
+}
+
+/** Add or remove a bookmark and return the list, newest first. Works offline. */
+export function setBookmark(r: FinderResult, on: boolean): SavedDataset[] {
+  const rest = bookmarks().filter((b) => b.key !== r.key)
+  if (on) {
+    if (!(r.source in SOURCE_LABEL) || !/^https:\/\//i.test(r.link)) throw new Error('This dataset cannot be bookmarked.')
+    const { key, source, title, summary, link, trust, topic, licence, rows, cols, sensitive, access, how } = r
+    rest.unshift({ key, source, title: clip(title, 200), summary: clip(summary, 900), link, trust, topic, licence, rows, cols, sensitive, access, how, saved: new Date().toISOString() })
+  }
+  const list = rest.slice(0, 500)
+  writeFileSync(saved(), JSON.stringify(list, null, 2))
+  return list
 }
 
 // ---------------------------------------------------------------- where files go

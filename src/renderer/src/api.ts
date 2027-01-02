@@ -1,4 +1,4 @@
-import type { FinderDetail, FinderDownload, FinderSearch } from '@shared/finder'
+import type { FinderDetail, FinderDownload, FinderProgress, FinderResult, FinderSearch, SavedDataset } from '@shared/finder'
 import type { AgentModel, AgentProject, AgentProjectMeta, Goal, ProjectFolder, SavedAgent, ProjectEvent, ProjectFile, ProjectInfo, Proposal } from '@shared/agents'
 import type {
   AgentScope, AuditEntry, FolderInfo, FolderLoadResult, Session, SessionEvent, SessionMeta, Cell, DatasetProfile, DetectedProvider, ExecResult,
@@ -83,7 +83,10 @@ export interface Api {
   openAuditFolder(): Promise<void>
   exportNotebook(cells: Cell[]): Promise<string | null>
   openExternal(url: string): Promise<void>
-  searchDatasets(q: string): Promise<FinderSearch>
+  searchDatasets(q: string, id: number): Promise<FinderSearch>
+  onSourceFound(cb: (p: FinderProgress) => void): () => void
+  bookmarks(): Promise<SavedDataset[]>
+  setBookmark(r: FinderResult, save: boolean): Promise<SavedDataset[]>
   datasetDetails(key: string): Promise<FinderDetail>
   downloadDataset(key: string, file: string): Promise<FinderDownload>
   cancelDownload(): Promise<void>

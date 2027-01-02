@@ -1766,3 +1766,34 @@ button.ask-ready { background: rgba(var(--accent-rgb), .18); border-color: rgba(
 @keyframes lab-breathe { 0%, 100% { opacity: 0.45; } 50% { opacity: 1; } }
 @keyframes lab-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .page.lab, .page.lab::before, .page.lab * { animation: none !important; transition: none !important; } }
+
+/* ---------- finder: bookmarks and Lamda searching ---------- */
+.fd-pages { display: flex; gap: 4px; margin-bottom: 14px; }
+.fd-pages button { display: inline-flex; align-items: center; gap: 6px; border: 1px solid transparent; background: transparent; border-radius: 20px; padding: 6px 14px; color: var(--text-2); }
+.fd-pages button.on { background: var(--surface-2); border-color: var(--line); color: var(--text); font-weight: 600; }
+.fd-pages span { font-size: 11px; color: var(--muted); }
+.fd-cell { position: relative; display: grid; min-width: 0; }
+.fd-cell .fd-top { padding-right: 30px; }
+.fd-mark { position: absolute; top: 9px; right: 9px; width: 28px; height: 28px; padding: 0; display: grid; place-items: center; border: none; background: transparent; color: var(--muted); border-radius: 8px; }
+.fd-mark:hover { background: var(--surface-2); color: var(--text); }
+.fd-mark.on { color: var(--accent); }
+.fd-hunt { display: flex; align-items: center; gap: 18px; margin: 4px 0 14px; padding: 16px 18px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); animation: rise 0.3s var(--ease) both; }
+.fd-hunter { position: relative; flex: none; }
+.fd-hunter .av-eyes { animation: fd-look 2.4s ease-in-out infinite; }
+.fd-glass { position: absolute; right: -8px; bottom: -4px; fill: none; stroke: var(--accent); stroke-width: 2; stroke-linecap: round; animation: fd-sweep 2.4s ease-in-out infinite; }
+.fd-hunt-text { flex: 1; min-width: 0; display: grid; gap: 8px; }
+.fd-hunt-text div { display: flex; flex-wrap: wrap; gap: 6px; }
+.fd-hunt-text span { font-size: 11.5px; padding: 2px 10px; border: 1px solid var(--line); border-radius: 20px; color: var(--muted); }
+.fd-hunt-text span.ok { color: var(--text-2); }
+.fd-hunt-text span.bad { color: var(--bad); }
+.fd-hunt-text span.wait { animation: fd-pulse 1.4s ease-in-out infinite; }
+.fd-ghost { height: 150px; padding: 16px; display: grid; align-content: start; gap: 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); animation: fd-pulse 1.6s ease-in-out infinite; }
+.fd-ghost i { display: block; height: 10px; border-radius: 5px; background: var(--line-2); width: 35%; }
+.fd-ghost i:nth-child(2) { width: 75%; }
+.fd-ghost i:nth-child(3) { width: 55%; }
+.fd-result { display: flex; align-items: center; gap: 10px; margin: 2px 0 8px; color: var(--text-2); }
+@keyframes fd-look { 0%, 100% { transform: translateX(-2px); } 50% { transform: translateX(2px); } }
+@keyframes fd-sweep { 0%, 100% { transform: translate(-6px, 2px) rotate(-8deg); } 50% { transform: translate(4px, -4px) rotate(8deg); } }
+@keyframes fd-pulse { 0%, 100% { opacity: 0.55; } 50% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .fd-hunt, .fd-hunt *, .fd-ghost { animation: none !important; } }
+label.fd-search { margin-bottom: 12px; }

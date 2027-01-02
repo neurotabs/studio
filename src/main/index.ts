@@ -8,7 +8,8 @@ import { audit, auditFolder, readAudit } from './audit'
 import { kernel } from './kernel'
 import { cancelRun, runAgent } from './orchestrator'
 import { cancelProject, decideProposal, runProject, type GoalRun } from './agentRunner'
-import { cancelDownload, chosenFolder, datasetDetails, downloadDataset, parquetReady, searchDatasets, setFolder } from './datasetFinder'
+import { bookmarks, cancelDownload, chosenFolder, datasetDetails, downloadDataset, parquetReady, searchDatasets, setBookmark, setFolder } from './datasetFinder'
+import type { FinderResult } from '../shared/finder'
 import { deleteSavedAgent, libraryUsage, listLibrary, saveToLibrary } from './agentLibrary'
 import { attachFiles, attachFolder, scanFolder, deleteProject, getProject, listProjects, prepareProject, saveProject, searchProjects, sheetsOf, undoProposal } from './agentProjects'
 import { agentById, MAIN_AGENT, type SavedAgent, type AgentProject, type ProjectEvent, type Proposal } from '../shared/agents'
@@ -251,7 +252,9 @@ ipcMain.handle('agents:delete', (_e, id: string) => {
   deleteProject(id)
   return listProjects()
 })
-ipcMain.handle('finder:search', (_e, q: string) => searchDatasets(q))
+ipcMain.handle('finder:search', (_e, q: string, id: number) => searchDatasets(q, (source, results, ok) => win?.webContents.send('finder:found', { id, source, results, ok })))
+ipcMain.handle('finder:bookmarks', () => bookmarks())
+ipcMain.handle('finder:bookmark', (_e, r: FinderResult, on: boolean) => setBookmark(r, on))
 ipcMain.handle('finder:details', (_e, key: string) => datasetDetails(key))
 ipcMain.handle('finder:download', (_e, key: string, file: string) => downloadDataset(key, file, (done, total) => win?.webContents.send('finder:progress', { done, total })))
 ipcMain.handle('finder:cancel', () => cancelDownload())

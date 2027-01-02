@@ -53,6 +53,19 @@ export interface FinderSearch {
   failed: string[]
 }
 
+/** A dataset the user saved. Only what is needed to show and reopen it; nothing is downloaded. */
+export interface SavedDataset extends FinderResult {
+  saved: string
+}
+
+/** One source has answered while a search is still running. */
+export interface FinderProgress {
+  id: number
+  source: FinderSource
+  results: FinderResult[]
+  ok: boolean
+}
+
 export interface FinderDownload {
   path: string
   name: string

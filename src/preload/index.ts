@@ -72,7 +72,10 @@ const api = {
   undoProposal: (projectId: string, p: unknown) => invoke('agents:undo', projectId, p),
   onProjectEvent: (cb: (e: { projectId: string; event: unknown }) => void) => on('agents:event', cb),
 
-  searchDatasets: (q: string) => invoke('finder:search', q),
+  searchDatasets: (q: string, id: number) => invoke('finder:search', q, id),
+  onSourceFound: (cb: (p: unknown) => void) => on('finder:found', cb),
+  bookmarks: () => invoke('finder:bookmarks'),
+  setBookmark: (r: unknown, save: boolean) => invoke('finder:bookmark', r, save),
   datasetDetails: (key: string) => invoke('finder:details', key),
   downloadDataset: (key: string, file: string) => invoke('finder:download', key, file),
   cancelDownload: () => invoke('finder:cancel'),

@@ -32,6 +32,7 @@ export const IDownload = (p: P): JSX.Element => <S {...p}><path d="M12 4v12M6 11
 export const IRefresh = (p: P): JSX.Element => <S {...p}><path d="M20 11a8 8 0 1 0-2.3 6.3M20 4v7h-7" /></S>
 export const IPin = (p: P): JSX.Element => <S {...p}><path d="M9 3h6l-1 6 4 4H6l4-4zM12 13v8" /></S>
 export const IPencil = (p: P): JSX.Element => <S {...p}><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4" /></S>
+export const IBookmark = ({ filled, ...p }: P & { filled?: boolean }): JSX.Element => <S {...p}><path d="M6 3.5h12v17l-6-4-6 4z" fill={filled ? 'currentColor' : 'none'} /></S>
 export const ISearch = (p: P): JSX.Element => <S {...p}><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></S>
 export const IGear = (p: P): JSX.Element => <S {...p}><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 0 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 0 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 0 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 0 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" /></S>
 export const ISun = (p: P): JSX.Element => <S {...p}><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></S>
